@@ -229,14 +229,16 @@ export function SettingsPage({
             <Cpu className="h-4 w-4 text-cyan-400 shrink-0" />
             <div>
               <div className="font-semibold text-slate-200">
-                {serial.connected
-                  ? `Connected — ${serial.portPath ?? 'USB Serial'}`
-                  : webSerialSupported
-                    ? 'Ready — Browser Web Serial API Supported'
-                    : 'Not Supported — Open in Chrome or Edge Desktop'}
+                {serial.connected && serial.packetsReceived > 0
+                  ? `ESP32 LIVE — ${serial.portPath ?? 'USB Serial'}`
+                  : serial.connected
+                    ? `Port Open (${serial.portPath ?? 'USB'}) — Waiting for Valid Packets`
+                    : webSerialSupported
+                      ? 'Ready — Browser Web Serial API Supported'
+                      : 'Not Supported — Open in Chrome or Edge Desktop'}
               </div>
               <div className="mt-0.5 text-slate-500">
-                Packets received: {serial.packetsReceived.toLocaleString()}
+                Packets: {serial.packetsReceived.toLocaleString()} · RX Bytes: {(serial.rxBytes ?? 0).toLocaleString()}
               </div>
             </div>
           </div>

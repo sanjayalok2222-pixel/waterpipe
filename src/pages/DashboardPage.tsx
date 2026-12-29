@@ -22,6 +22,7 @@ interface DashboardPageProps {
   chartPoints: LiveDataPoint[];
   latestAlerts: AlertRecord[];
   onConnectUsb: () => void;
+  onDisconnectUsb: () => void;
   onGoToSettings: () => void;
   onGoToHistory: () => void;
   onGoToAlerts: () => void;
@@ -33,6 +34,7 @@ export function DashboardPage({
   chartPoints,
   latestAlerts,
   onConnectUsb,
+  onDisconnectUsb,
   onGoToSettings,
   onGoToHistory,
   onGoToAlerts,
@@ -54,6 +56,7 @@ export function DashboardPage({
         <EmptyHardwareState
           serial={serial}
           onConnectUsb={onConnectUsb}
+          onDisconnectUsb={onDisconnectUsb}
           onGoToSettings={onGoToSettings}
         />
       )}

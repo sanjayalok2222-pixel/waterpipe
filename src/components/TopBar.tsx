@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Bell, Menu, Radio, Wifi, WifiOff } from 'lucide-react';
-import type { SystemStatus } from '../types';
+import type { SerialStatusInfo, SystemStatus } from '../types';
 import { StatusBadge } from './StatusBadge';
 
 interface TopBarProps {
   title: string;
   subtitle: string;
   systemStatus: SystemStatus;
-  wsConnected: boolean;
+  hardwareConnected: boolean;
+  serial: SerialStatusInfo;
   unackedCount: number;
   onOpenMenu: () => void;
   onOpenAlerts: () => void;
@@ -17,7 +18,8 @@ export function TopBar({
   title,
   subtitle,
   systemStatus,
-  wsConnected,
+  hardwareConnected,
+  serial,
   unackedCount,
   onOpenMenu,
   onOpenAlerts,
@@ -28,6 +30,8 @@ export function TopBar({
     const timer = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const isWaiting = serial.connected && !hardwareConnected;
 
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-slate-800/80 bg-[#080e18]/85 px-4 py-3.5 backdrop-blur-md sm:px-6 lg:px-8">
@@ -49,15 +53,20 @@ export function TopBar({
 
       <div className="flex items-center gap-2.5 sm:gap-3.5">
         <div className="hidden items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 text-[11px] font-medium md:flex">
-          {wsConnected ? (
+          {hardwareConnected ? (
             <>
               <Wifi className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="text-emerald-300">Live Stream</span>
+              <span className="text-emerald-300">ESP32 Live</span>
+            </>
+          ) : isWaiting ? (
+            <>
+              <Radio className="h-3.5 w-3.5 text-amber-400 animate-pulse" />
+              <span className="text-amber-300">Waiting Data</span>
             </>
           ) : (
             <>
-              <WifiOff className="h-3.5 w-3.5 text-amber-400" />
-              <span className="text-amber-300">Reconnecting…</span>
+              <WifiOff className="h-3.5 w-3.5 text-slate-400" />
+              <span className="text-slate-400">USB Offline</span>
             </>
           )}
         </div>

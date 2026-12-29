@@ -42,7 +42,6 @@ export function App() {
   const {
     telemetry,
     serial,
-    wsConnected,
     chartPoints,
     latestAlerts,
     unackedCount,
@@ -85,6 +84,10 @@ export function App() {
     });
   };
 
+  const handleQuickDisconnectUsb = () => {
+    void disconnectUsb();
+  };
+
   const meta = PAGE_META[activePage];
 
   return (
@@ -106,7 +109,8 @@ export function App() {
           title={meta.title}
           subtitle={meta.subtitle}
           systemStatus={telemetry.systemStatus}
-          wsConnected={wsConnected}
+          hardwareConnected={telemetry.hardwareConnected}
+          serial={serial}
           unackedCount={unackedCount}
           onOpenMenu={() => setMobileMenuOpen(true)}
           onOpenAlerts={() => handleNavigate('alerts')}
@@ -127,6 +131,7 @@ export function App() {
               chartPoints={chartPoints}
               latestAlerts={latestAlerts}
               onConnectUsb={handleQuickConnectUsb}
+              onDisconnectUsb={handleQuickDisconnectUsb}
               onGoToSettings={() => handleNavigate(user ? 'settings' : 'login')}
               onGoToHistory={() => handleNavigate('history')}
               onGoToAlerts={() => handleNavigate('alerts')}

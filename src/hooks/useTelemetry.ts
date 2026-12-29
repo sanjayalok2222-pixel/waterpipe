@@ -11,7 +11,12 @@ import {
   getRecentSamples,
   recordHourlySample,
 } from '../services/localStore';
-import { isWebSerialSupported, webSerialClient, type Esp32Packet } from '../services/webSerial';
+import {
+  isWebSerialSupported,
+  webSerialClient,
+  type Esp32Packet,
+  type SerialDiagnostics,
+} from '../services/webSerial';
 import type { AlertRecord, LiveTelemetryState, SerialStatusInfo, SystemStatus } from '../types';
 
 export interface LiveDataPoint {
@@ -72,6 +77,10 @@ export function useTelemetry() {
       : 'Use Chrome or Edge on desktop for direct USB Web Serial ESP32 connection.',
     lastPacketAt: null,
     packetsReceived: 0,
+    rxBytes: 0,
+    rxLines: 0,
+    lastRawLines: [],
+    hasPairedPort: false,
   }));
   const [chartPoints, setChartPoints] = useState<LiveDataPoint[]>(() =>
     getRecentSamples(60).map((s) => ({
@@ -92,6 +101,23 @@ export function useTelemetry() {
   const alarmStateRef = useRef<'NORMAL' | 'WARNING' | 'CRITICAL'>('NORMAL');
   const lastSmsMsRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
+
+  // Check if user previously paired an ESP32 USB port
+  useEffect(() => {
+    void webSerialClient.checkPairedPorts().then((has) => {
+      setSerial((prev) => ({ ...prev, hasPairedPort: has }));
+    });
+  }, []);
+
+  // Watchdog: if ESP32 stops sending valid packets for > 10s while port stays open, flip back to waiting
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (lastSampleMsRef.current > 0 && Date.now() - lastSampleMsRef.current > 10_000) {
+        setTelemetry((prev) => (prev.hardwareConnected ? buildOfflineTelemetry() : prev));
+      }
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const refreshAlerts = useCallback(() => {
     const res = getAlerts(undefined, 25);
@@ -125,6 +151,21 @@ export function useTelemetry() {
     setToastAlert(alert);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToastAlert(null), 9000);
+  }, []);
+
+  const handleDiagnostics = useCallback((diag: SerialDiagnostics) => {
+    setSerial((prev) => ({
+      ...prev,
+      connected: diag.connected,
+      portPath: diag.portLabel,
+      baudRate: diag.baudRate,
+      rxBytes: diag.rxBytes,
+      rxLines: diag.rxLines,
+      packetsReceived: diag.validPackets,
+      lastRawLines: diag.lastRawLines,
+      lastError: diag.lastError,
+      hasPairedPort: diag.hasPairedPort,
+    }));
   }, []);
 
   const handlePacket = useCallback(
@@ -163,10 +204,8 @@ export function useTelemetry() {
       if (hasM2Tot) lastM2TotalRef.current = packet.m2_total!;
       packetCountRef.current += 1;
 
-      // Motor 2 level indicator strictly offset -5 levels below Motor 1
       const levels = calculateLevels(m1Flow, s.motor1_max_flow_lpm, s.flow_level_steps, s.motor2_level_offset);
 
-      // Evaluate Motor 2 <= 60 L/min warning & critical thresholds
       const prevAlarm = alarmStateRef.current;
       let nextAlarm = prevAlarm;
       if (m2Flow <= s.motor2_critical_lpm) {
@@ -267,7 +306,6 @@ export function useTelemetry() {
       setSerial((prev) => ({
         ...prev,
         connected: true,
-        portPath: 'USB (Web Serial)',
         lastPacketAt: nowIso,
         packetsReceived: packetCountRef.current,
         lastError: null,
@@ -303,49 +341,43 @@ export function useTelemetry() {
   );
 
   const connectUsb = useCallback(
-    async (baudOverride?: number) => {
+    async (baudOverride?: number, reusePaired = false) => {
       const baud = baudOverride ?? getInternalSettings().serial_baud_rate;
-      try {
-        await webSerialClient.connect(baud, handlePacket, (reason) => {
-          lastSampleMsRef.current = 0;
-          lastM1TotalRef.current = null;
-          lastM2TotalRef.current = null;
-          alarmStateRef.current = 'NORMAL';
-          setSerial((prev) => ({
-            ...prev,
-            connected: false,
-            portPath: null,
-            lastError: reason ?? 'ESP32 USB disconnected',
-          }));
-          setTelemetry(buildOfflineTelemetry());
+      await webSerialClient.connect(
+        baud,
+        {
+          onPacket: handlePacket,
+          onDiagnostics: handleDiagnostics,
+          onDisconnect: (reason) => {
+            lastSampleMsRef.current = 0;
+            lastM1TotalRef.current = null;
+            lastM2TotalRef.current = null;
+            alarmStateRef.current = 'NORMAL';
+            setSerial((prev) => ({
+              ...prev,
+              connected: false,
+              portPath: null,
+              lastError: reason ?? 'ESP32 USB disconnected.',
+            }));
+            setTelemetry(buildOfflineTelemetry());
+          },
+        },
+        reusePaired
+      );
+
+      const s = getInternalSettings();
+      setTimeout(() => {
+        void webSerialClient.sendCommand({
+          cmd: 'config',
+          m1_max: s.motor1_max_flow_lpm,
+          m2_max: s.motor2_max_flow_lpm,
+          m2_warn: s.motor2_warning_lpm,
+          m2_crit: s.motor2_critical_lpm,
+          hyst: s.motor2_hysteresis_lpm,
         });
-
-        setSerial((prev) => ({
-          ...prev,
-          connected: true,
-          portPath: 'USB (Web Serial)',
-          baudRate: baud,
-          lastError: null,
-        }));
-
-        const s = getInternalSettings();
-        setTimeout(() => {
-          void webSerialClient.sendCommand({
-            cmd: 'config',
-            m1_max: s.motor1_max_flow_lpm,
-            m2_max: s.motor2_max_flow_lpm,
-            m2_warn: s.motor2_warning_lpm,
-            m2_crit: s.motor2_critical_lpm,
-            hyst: s.motor2_hysteresis_lpm,
-          });
-        }, 1500);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        setSerial((prev) => ({ ...prev, lastError: msg }));
-        throw err;
-      }
+      }, 1500);
     },
-    [handlePacket]
+    [handleDiagnostics, handlePacket]
   );
 
   const disconnectUsb = useCallback(async () => {
@@ -354,7 +386,12 @@ export function useTelemetry() {
     lastM1TotalRef.current = null;
     lastM2TotalRef.current = null;
     alarmStateRef.current = 'NORMAL';
-    setSerial((prev) => ({ ...prev, connected: false, portPath: null }));
+    setSerial((prev) => ({
+      ...prev,
+      connected: false,
+      portPath: null,
+      lastError: null,
+    }));
     setTelemetry(buildOfflineTelemetry());
   }, []);
 
@@ -367,7 +404,7 @@ export function useTelemetry() {
   return {
     telemetry,
     serial,
-    wsConnected: serial.connected,
+    wsConnected: telemetry.hardwareConnected,
     chartPoints,
     latestAlerts,
     unackedCount,

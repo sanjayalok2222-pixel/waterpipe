@@ -39,6 +39,10 @@ export interface SerialStatusInfo {
   lastError: string | null;
   lastPacketAt: string | null;
   packetsReceived: number;
+  rxBytes?: number;
+  rxLines?: number;
+  lastRawLines?: string[];
+  hasPairedPort?: boolean;
 }
 
 export interface TelemetrySample {
