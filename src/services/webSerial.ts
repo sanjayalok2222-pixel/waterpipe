@@ -492,35 +492,48 @@ class BrowserSerialClient {
         this.reader = reader;
         try {
           while (this.keepReading) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            if (!value || value.byteLength === 0) continue;
+            try {
+              const { value, done } = await reader.read();
+              if (done) break;
+              if (!value || value.byteLength === 0) continue;
 
-            this.diagnostics.rxBytes += value.byteLength;
-            this.buffer += decoder.decode(value, { stream: true });
+              this.diagnostics.rxBytes += value.byteLength;
+              this.buffer += decoder.decode(value, { stream: true });
 
-            // Handle both \n and \r line endings cleanly
-            const lines = this.buffer.split(/\r?\n|\r/);
-            this.buffer = lines.pop() ?? '';
+              // Handle both \n and \r line endings cleanly
+              const lines = this.buffer.split(/\r?\n|\r/);
+              this.buffer = lines.pop() ?? '';
 
-            let dirtyDiag = false;
-            for (const rawLine of lines) {
-              const trimmed = rawLine.trim();
-              if (!trimmed) continue;
+              let dirtyDiag = false;
+              for (const rawLine of lines) {
+                const trimmed = rawLine.trim();
+                if (!trimmed) continue;
 
-              this.diagnostics.rxLines += 1;
-              this.diagnostics.lastRawLines = [...this.diagnostics.lastRawLines.slice(-7), trimmed.slice(0, 140)];
-              dirtyDiag = true;
+                this.diagnostics.rxLines += 1;
+                this.diagnostics.lastRawLines = [...this.diagnostics.lastRawLines.slice(-7), trimmed.slice(0, 140)];
+                dirtyDiag = true;
 
-              const packet = this.assembler.pushLine(trimmed);
-              if (packet) {
-                this.diagnostics.validPackets += 1;
-                callbacks.onPacket(packet);
+                const packet = this.assembler.pushLine(trimmed);
+                if (packet) {
+                  this.diagnostics.validPackets += 1;
+                  callbacks.onPacket(packet);
+                }
               }
-            }
 
-            if (dirtyDiag) {
-              callbacks.onDiagnostics(this.getDiagnostics());
+              if (dirtyDiag) {
+                callbacks.onDiagnostics(this.getDiagnostics());
+              }
+            } catch (readErr) {
+              // Ignore transient USB framing/overrun/break noise so connection stays alive!
+              const errMsg = readErr instanceof Error ? readErr.message : String(readErr);
+              const isTransient =
+                /break|framing|overrun|parity/i.test(errMsg);
+              if (isTransient && this.keepReading) {
+                this.diagnostics.lastError = `Serial noise ignored (${errMsg})`;
+                callbacks.onDiagnostics(this.getDiagnostics());
+                continue;
+              }
+              throw readErr;
             }
           }
         } finally {

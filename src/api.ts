@@ -16,6 +16,7 @@ import {
   updateSettings as storeUpdateSettings,
 } from './services/localStore';
 import { esp32WifiClient } from './services/esp32Wifi';
+import { pushMotorCommandToSupabase } from './services/supabaseClient';
 import { webSerialClient } from './services/webSerial';
 import type {
   AdminSettings,
@@ -125,12 +126,18 @@ export const api = {
   setMotorRelay: async (motor: 1 | 2, state: boolean): Promise<{ ok: boolean; message: string }> => {
     const wifiOk = await esp32WifiClient.sendMotorRelay(motor, state);
     const usbOk = !wifiOk && (await webSerialClient.sendCommand({ cmd: 'motor', motor, state }));
-    if (!wifiOk && !usbOk) {
-      throw new Error('ESP32 is offline. Connect via Wi-Fi IP Address or USB Serial first.');
+    const cloudOk = await pushMotorCommandToSupabase({
+      command: 'motor',
+      targetMotor: motor,
+      stateValue: state,
+    });
+    if (!wifiOk && !usbOk && !cloudOk) {
+      throw new Error('ESP32 is offline. Connect via Wi-Fi IP, USB Serial, or Supabase Cloud first.');
     }
+    const via = wifiOk ? 'Wi-Fi IP' : usbOk ? 'USB Serial' : 'Supabase Cloud';
     return {
       ok: true,
-      message: `Motor ${motor} relay turned ${state ? 'ON' : 'OFF'} via ${wifiOk ? 'Wi-Fi IP' : 'USB Serial'}.`,
+      message: `Motor ${motor} relay command (${state ? 'ON' : 'OFF'}) sent via ${via}.`,
     };
   },
 

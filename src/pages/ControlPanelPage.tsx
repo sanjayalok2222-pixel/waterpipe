@@ -5,6 +5,7 @@ import {
   BellRing,
   CheckCircle2,
   Cpu,
+  Database,
   Globe,
   Loader2,
   Power,
@@ -20,6 +21,12 @@ import {
 import { api } from '../api';
 import { StatusBadge } from '../components/StatusBadge';
 import { getInternalSettings } from '../services/localStore';
+import {
+  clearSupabaseKey,
+  getSupabaseConfig,
+  saveSupabaseConfig,
+  testSupabaseConnection,
+} from '../services/supabaseClient';
 import type { LiveTelemetryState, SerialStatusInfo } from '../types';
 
 interface ControlPanelPageProps {
@@ -48,7 +55,11 @@ export function ControlPanelPage({
   onSettingsChanged,
 }: ControlPanelPageProps) {
   const initial = getInternalSettings();
+  const initialSb = getSupabaseConfig();
   const [ipInput, setIpInput] = useState(savedIp || '192.168.4.1');
+  const [sbUrl, setSbUrl] = useState(initialSb.url);
+  const [sbKey, setSbKey] = useState('');
+  const [sbKeySaved, setSbKeySaved] = useState(Boolean(initialSb.anonKey));
   const [m1Max, setM1Max] = useState(String(initial.motor1_max_flow_lpm));
   const [m2Max, setM2Max] = useState(String(initial.motor2_max_flow_lpm));
   const [m2Warn, setM2Warn] = useState(String(initial.motor2_warning_lpm));
@@ -503,6 +514,106 @@ export function ControlPanelPage({
           )}
         </section>
       </div>
+      {/* 4. Supabase Cloud Backend */}
+      <section className="panel-card rounded-2xl p-5 sm:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Database className="h-5 w-5 text-emerald-400" />
+            <div>
+              <h2 className="text-base font-bold text-slate-100">Supabase Cloud Backend (Live Sync)</h2>
+              <p className="text-xs text-slate-400">
+                Store ESP32 readings, hourly history, alerts &amp; relay commands permanently in Supabase and sync across phones &amp; PCs.
+              </p>
+            </div>
+          </div>
+          <span
+            className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+              sbKeySaved
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+            }`}
+          >
+            {sbKeySaved ? 'KEY CONFIGURED' : 'API KEY NEEDED'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs text-slate-300">Supabase Project URL</label>
+            <input
+              type="text"
+              value={sbUrl}
+              onChange={(e) => setSbUrl(e.target.value)}
+              className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-xs text-slate-100 focus:border-emerald-500/60 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-300">
+              Anon Public / Publishable API Key (<code className="text-cyan-300">eyJ...</code> or <code className="text-cyan-300">sb_publishable_...</code>)
+            </label>
+            <input
+              type="password"
+              value={sbKey}
+              onChange={(e) => setSbKey(e.target.value)}
+              placeholder={sbKeySaved ? 'Saved — leave blank to keep existing key' : 'Paste from Supabase → Project Settings → API Keys'}
+              className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500/60 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <p className="mt-2.5 text-[11px] leading-relaxed text-slate-400">
+          Note: <code className="text-slate-200">gbuudacrywivaumeadkz</code> is your Project ID. Copy the full <strong className="text-slate-200">anon public</strong> key from{' '}
+          <strong className="text-slate-200">Supabase Dashboard → Project Settings → API Keys</strong>, and run{' '}
+          <code className="text-cyan-300">supabase/schema.sql</code> once in the SQL Editor.
+        </p>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() =>
+              void runAction('sbSave', async () => {
+                saveSupabaseConfig(sbUrl, sbKey || getSupabaseConfig().anonKey);
+                setSbKey('');
+                setSbKeySaved(Boolean(getSupabaseConfig().anonKey));
+                const check = await testSupabaseConnection();
+                if (!check.ok) throw new Error(check.message);
+                return check.message;
+              })
+            }
+            className="rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2 text-xs font-bold text-slate-950 hover:brightness-110 disabled:opacity-50"
+          >
+            Save &amp; Connect Supabase
+          </button>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() =>
+              void runAction('sbTest', async () => {
+                const check = await testSupabaseConnection();
+                if (!check.ok) throw new Error(check.message);
+                return check.message;
+              })
+            }
+            className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            Test Connection
+          </button>
+          {sbKeySaved && (
+            <button
+              type="button"
+              onClick={() => {
+                clearSupabaseKey();
+                setSbKeySaved(false);
+                setNotice({ kind: 'ok', text: 'Saved Supabase API key cleared from this browser.' });
+              }}
+              className="rounded-xl border border-red-500/35 bg-red-500/12 px-3.5 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/20"
+            >
+              Clear Key
+            </button>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

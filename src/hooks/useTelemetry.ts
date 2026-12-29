@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { esp32WifiClient, getSavedEsp32Ip, type WifiStatusSnapshot } from '../services/esp32Wifi';
 import {
+  pushAlertToSupabase,
+  pushTelemetryToSupabase,
+  subscribeToCloudTelemetry,
+} from '../services/supabaseClient';
+import {
   appendAlert,
   appendSample,
   calculateLevels,
@@ -165,14 +170,66 @@ export function useTelemetry() {
     };
   }, [telemetry.systemStatus]);
 
-  // Watchdog: flip offline if packets stop for > 10s
+  // Keep connection solidly CONNECTED while USB/Wi-Fi port stays open.
+  // Only mark offline if port is closed AND no cloud sample arrived for > 45s.
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (lastSampleMsRef.current > 0 && Date.now() - lastSampleMsRef.current > 10_000) {
+      const portStillOpen = webSerialClient.isConnected() || esp32WifiClient.isConnected();
+      if (!portStillOpen && lastSampleMsRef.current > 0 && Date.now() - lastSampleMsRef.current > 45_000) {
         setTelemetry((prev) => (prev.hardwareConnected ? buildOfflineTelemetry() : prev));
       }
-    }, 2500);
+    }, 5000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  // Subscribe to Supabase Realtime when viewing remotely (no local USB/Wi-Fi connected)
+  useEffect(() => {
+    const unsubscribe = subscribeToCloudTelemetry((row) => {
+      if (webSerialClient.isConnected() || esp32WifiClient.isConnected()) return;
+      const nowIso = row.recorded_at || new Date().toISOString();
+      lastSampleMsRef.current = Date.now();
+      packetCountRef.current += 1;
+      const s = getInternalSettings();
+      const status: SystemStatus =
+        row.system_status === 'CRITICAL' || row.system_status === 'WARNING' || row.system_status === 'NORMAL'
+          ? row.system_status
+          : 'NORMAL';
+      setChartPoints((prev) => {
+        const next = [
+          ...prev,
+          { time: formatTime(nowIso), m1Flow: row.m1_flow_lpm, m2Flow: row.m2_flow_lpm, totalFlow: row.total_flow_lpm },
+        ];
+        return next.length > 60 ? next.slice(next.length - 60) : next;
+      });
+      setTelemetry({
+        hardwareConnected: true,
+        deviceId: row.device_id,
+        firmwareVersion: null,
+        uptimeSeconds: null,
+        systemStatus: status,
+        m1FlowLpm: Number(row.m1_flow_lpm.toFixed(2)),
+        m2FlowLpm: Number(row.m2_flow_lpm.toFixed(2)),
+        totalFlowLpm: Number(row.total_flow_lpm.toFixed(2)),
+        m1TotalLitres: Number(row.m1_total_litres.toFixed(2)),
+        m2TotalLitres: Number(row.m2_total_litres.toFixed(2)),
+        totalConsumptionLitres: Number((row.m1_total_litres + row.m2_total_litres).toFixed(2)),
+        m1Level: row.m1_level,
+        m2Level: row.m2_level,
+        levelSteps: s.flow_level_steps,
+        motor2LevelOffset: s.motor2_level_offset,
+        motor1MaxFlowLpm: s.motor1_max_flow_lpm,
+        motor2MaxFlowLpm: s.motor2_max_flow_lpm,
+        motor2WarningLpm: s.motor2_warning_lpm,
+        motor2CriticalLpm: s.motor2_critical_lpm,
+        buzzerActive: Boolean(row.buzzer_active),
+        m1RelayOn: row.m1_relay_on,
+        m2RelayOn: row.m2_relay_on,
+        packetsReceived: packetCountRef.current,
+        lastUpdatedAt: nowIso,
+        currentHourLitres: getCurrentHourTotals(),
+      });
+    });
+    return unsubscribe;
   }, []);
 
   const refreshAlerts = useCallback(() => {
@@ -310,6 +367,7 @@ export function useTelemetry() {
             acknowledged_at: null,
             created_at: nowIso,
           });
+          void pushAlertToSupabase(created);
           showToast(created);
           refreshAlerts();
 
@@ -384,7 +442,7 @@ export function useTelemetry() {
         lastError: null,
       }));
 
-      setTelemetry({
+      const nextState: LiveTelemetryState = {
         hardwareConnected: true,
         deviceId,
         firmwareVersion: packet.fw ?? null,
@@ -411,7 +469,9 @@ export function useTelemetry() {
         packetsReceived: packetCountRef.current,
         lastUpdatedAt: nowIso,
         currentHourLitres: currentHour,
-      });
+      };
+      setTelemetry(nextState);
+      void pushTelemetryToSupabase(nextState);
     },
     [refreshAlerts, showToast]
   );
