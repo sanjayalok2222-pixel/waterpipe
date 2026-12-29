@@ -1,0 +1,540 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  BellRing,
+  CheckCircle2,
+  Cpu,
+  KeyRound,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Send,
+  Smartphone,
+  Usb,
+  Volume2,
+} from 'lucide-react';
+import { api } from '../api';
+import type { AdminSettings, AdminUser, SerialPortOption, SerialStatusInfo } from '../types';
+
+interface SettingsPageProps {
+  user: AdminUser;
+  onSettingsChanged: () => void;
+}
+
+export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
+  const [settings, setSettings] = useState<AdminSettings | null>(null);
+  const [serialStatus, setSerialStatus] = useState<SerialStatusInfo | null>(null);
+  const [ports, setPorts] = useState<SerialPortOption[]>([]);
+  const [selectedPort, setSelectedPort] = useState('');
+  const [baudRate, setBaudRate] = useState(115200);
+
+  // Editable form state
+  const [m1Max, setM1Max] = useState('150');
+  const [m2Max, setM2Max] = useState('150');
+  const [m2Warn, setM2Warn] = useState('60');
+  const [m2Crit, setM2Crit] = useState('20');
+  const [levelSteps, setLevelSteps] = useState('30');
+  const [levelOffset, setLevelOffset] = useState('5');
+  const [smsEnabled, setSmsEnabled] = useState(false);
+  const [mobile, setMobile] = useState('');
+  const [fast2SmsKey, setFast2SmsKey] = useState('');
+  const [cooldownMin, setCooldownMin] = useState('10');
+
+  // Password form
+  const [currPass, setCurrPass] = useState('');
+  const [newPass, setNewPass] = useState('');
+
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [sRes, pRes] = await Promise.all([api.getSettings(), api.getSerialPorts()]);
+      setSettings(sRes.settings);
+      setSerialStatus(pRes.status);
+      setPorts(pRes.ports);
+
+      setM1Max(String(sRes.settings.motor1_max_flow_lpm));
+      setM2Max(String(sRes.settings.motor2_max_flow_lpm));
+      setM2Warn(String(sRes.settings.motor2_warning_lpm));
+      setM2Crit(String(sRes.settings.motor2_critical_lpm));
+      setLevelSteps(String(sRes.settings.flow_level_steps));
+      setLevelOffset(String(sRes.settings.motor2_level_offset));
+      setSmsEnabled(sRes.settings.sms_alerts_enabled);
+      setMobile(sRes.settings.sms_recipient_mobile);
+      setCooldownMin(String(sRes.settings.sms_cooldown_minutes));
+      setBaudRate(sRes.settings.serial_baud_rate);
+      setSelectedPort(pRes.status.portPath || sRes.settings.serial_port || pRes.ports[0]?.path || '');
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to load settings' });
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const handleSaveSettings = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setNotice(null);
+    try {
+      const payload: Record<string, unknown> = {
+        motor1_max_flow_lpm: Number(m1Max),
+        motor2_max_flow_lpm: Number(m2Max),
+        motor2_warning_lpm: Number(m2Warn),
+        motor2_critical_lpm: Number(m2Crit),
+        flow_level_steps: Number(levelSteps),
+        motor2_level_offset: Number(levelOffset),
+        serial_baud_rate: Number(baudRate),
+        sms_alerts_enabled: smsEnabled,
+        sms_recipient_mobile: mobile.trim(),
+        sms_cooldown_minutes: Number(cooldownMin),
+      };
+      if (fast2SmsKey.trim()) payload.fast2sms_api_key = fast2SmsKey.trim();
+
+      const res = await api.updateSettings(payload);
+      setSettings(res.settings);
+      setFast2SmsKey('');
+      setNotice({
+        kind: 'ok',
+        text: res.syncedToHardware
+          ? 'Settings saved permanently and synced to ESP32 over USB!'
+          : 'Settings saved permanently in SQLite. (Will sync to ESP32 when connected.)',
+      });
+      onSettingsChanged();
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to save settings' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConnect = async () => {
+    if (!selectedPort) {
+      setNotice({ kind: 'err', text: 'Select a COM / USB serial port first.' });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await api.connectSerial(selectedPort, baudRate);
+      setSerialStatus(res.status);
+      setNotice({ kind: 'ok', text: res.message });
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to open serial port' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDisconnect = async () => {
+    setBusy(true);
+    try {
+      const res = await api.disconnectSerial();
+      setSerialStatus(res.status);
+      setNotice({ kind: 'ok', text: 'ESP32 serial connection closed.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTestBuzzer = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await api.testBuzzer(1500);
+      setNotice({ kind: 'ok', text: res.message });
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Buzzer test failed' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetTotals = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await api.resetEsp32Totals();
+      setNotice({ kind: 'ok', text: res.message });
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Reset command failed' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTestSms = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await api.sendTestSms(mobile.trim() || undefined);
+      setNotice({
+        kind: res.status === 'sent' ? 'ok' : 'err',
+        text: `Fast2SMS result: ${res.status.toUpperCase()} — ${res.providerResponse}`,
+      });
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'SMS test failed' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleChangePassword = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await api.changePassword(currPass, newPass);
+      setCurrPass('');
+      setNewPass('');
+      setNotice({ kind: 'ok', text: res.message });
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Password change failed' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="animate-fade-in space-y-6">
+      {user.must_change_password && (
+        <div className="rounded-xl border border-amber-500/50 bg-amber-950/35 px-4 py-3 text-xs text-amber-200">
+          Security reminder: You are currently using the bootstrap admin password. Update it below before production deployment.
+        </div>
+      )}
+
+      {notice && (
+        <div
+          className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-xs ${
+            notice.kind === 'ok'
+              ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
+              : 'border-red-500/40 bg-red-950/30 text-red-200'
+          }`}
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{notice.text}</span>
+        </div>
+      )}
+
+      {/* ESP32 USB Serial Connection Panel */}
+      <section className="panel-card rounded-2xl p-5 sm:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Usb className="h-5 w-5 text-cyan-400" />
+            <div>
+              <h2 className="text-base font-bold text-slate-100">ESP32 USB Serial Hardware Bridge</h2>
+              <p className="text-xs text-slate-400">
+                Select the USB COM port where your ESP32 microcontroller is connected.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Rescan Ports
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="md:col-span-2">
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">Detected Serial Port</label>
+            <select
+              value={selectedPort}
+              onChange={(e) => setSelectedPort(e.target.value)}
+              className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2.5 font-mono text-xs text-slate-100 focus:border-cyan-500/60 focus:outline-none"
+            >
+              {ports.length === 0 ? (
+                <option value="">No USB serial devices detected</option>
+              ) : (
+                ports.map((p) => (
+                  <option key={p.path} value={p.path}>
+                    {p.path} — {p.friendlyName} {p.likelyEsp32 ? '★ (ESP32 Candidate)' : ''}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">Baud Rate</label>
+            <select
+              value={baudRate}
+              onChange={(e) => setBaudRate(Number(e.target.value))}
+              className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2.5 font-mono text-xs text-slate-100 focus:border-cyan-500/60 focus:outline-none"
+            >
+              {[9600, 57600, 115200, 230400, 460800].map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
+          <div className="flex items-center gap-2 text-xs text-slate-400">
+            <Cpu className="h-4 w-4 text-cyan-400" />
+            <span>
+              Status:{' '}
+              <strong className={serialStatus?.connected ? 'text-emerald-300' : 'text-slate-200'}>
+                {serialStatus?.connected ? `CONNECTED (${serialStatus.portPath})` : 'DISCONNECTED'}
+              </strong>
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {serialStatus?.connected ? (
+              <button
+                type="button"
+                onClick={() => void handleDisconnect()}
+                disabled={busy}
+                className="rounded-lg border border-red-500/40 bg-red-500/15 px-3.5 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/25"
+              >
+                Disconnect
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleConnect()}
+                disabled={busy || ports.length === 0}
+                className="rounded-lg border border-cyan-500/40 bg-cyan-500/20 px-3.5 py-2 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/30 disabled:opacity-50"
+              >
+                Connect ESP32
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleTestBuzzer()}
+              disabled={busy || !serialStatus?.connected}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+            >
+              <Volume2 className="h-3.5 w-3.5" />
+              Test Buzzer
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleResetTotals()}
+              disabled={busy || !serialStatus?.connected}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset ESP32 Totalizer
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Thresholds & Fast2SMS Configuration Form */}
+      <form onSubmit={(e) => void handleSaveSettings(e)} className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        {/* Motor & Alarm Thresholds */}
+        <section className="panel-card rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            <BellRing className="h-5 w-5 text-amber-400" />
+            <div>
+              <h2 className="text-base font-bold text-slate-100">Motor Capacity &amp; Alarm Thresholds</h2>
+              <p className="text-xs text-slate-400">
+                Changes save permanently and sync live to the ESP32 display &amp; buzzer logic.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs text-slate-300">Motor 1 Max Flow (L/min)</label>
+              <input
+                type="number"
+                step="0.5"
+                value={m1Max}
+                onChange={(e) => setM1Max(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 focus:border-cyan-500/60 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-300">Motor 2 Max Flow (L/min)</label>
+              <input
+                type="number"
+                step="0.5"
+                value={m2Max}
+                onChange={(e) => setM2Max(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 focus:border-cyan-500/60 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-amber-300">Motor 2 Warning Threshold (≤ L/min)</label>
+              <input
+                type="number"
+                step="0.5"
+                value={m2Warn}
+                onChange={(e) => setM2Warn(e.target.value)}
+                className="w-full rounded-xl border border-amber-500/40 bg-[#080f1a] px-3 py-2 font-mono text-sm text-amber-200 focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-red-300">Motor 2 Critical Threshold (≤ L/min)</label>
+              <input
+                type="number"
+                step="0.5"
+                value={m2Crit}
+                onChange={(e) => setM2Crit(e.target.value)}
+                className="w-full rounded-xl border border-red-500/40 bg-[#080f1a] px-3 py-2 font-mono text-sm text-red-200 focus:border-red-400 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-300">Level Indicator Steps</label>
+              <input
+                type="number"
+                min={10}
+                max={100}
+                value={levelSteps}
+                onChange={(e) => setLevelSteps(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 focus:border-cyan-500/60 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-300">Motor 2 Level Offset (−lvls vs M1)</label>
+              <input
+                type="number"
+                min={0}
+                max={20}
+                value={levelOffset}
+                onChange={(e) => setLevelOffset(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 focus:border-cyan-500/60 focus:outline-none"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Fast2SMS Mobile Alert Configuration */}
+        <section className="panel-card rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Smartphone className="h-5 w-5 text-emerald-400" />
+              <div>
+                <h2 className="text-base font-bold text-slate-100">Fast2SMS Mobile Alerts (India)</h2>
+                <p className="text-xs text-slate-400">
+                  Sends real SMS via Fast2SMS BulkV2 when Motor 2 reaches ≤ {m2Warn} L/min.
+                </p>
+              </div>
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={smsEnabled}
+                onChange={(e) => setSmsEnabled(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-600 accent-cyan-500"
+              />
+              Enable SMS
+            </label>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <label className="mb-1 block text-xs text-slate-300">Admin Mobile Number (10-digit Indian)</label>
+              <input
+                type="tel"
+                value={mobile}
+                onChange={(e) => setMobile(e.target.value)}
+                placeholder="e.g. 9876543210"
+                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-500/60 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between text-xs">
+                <label className="text-slate-300">Fast2SMS API Key</label>
+                <span className="font-mono text-[10px] text-slate-400">
+                  {settings?.fast2sms_api_key_configured
+                    ? `Saved: ${settings.fast2sms_api_key_masked}`
+                    : 'Not configured'}
+                </span>
+              </div>
+              <input
+                type="password"
+                value={fast2SmsKey}
+                onChange={(e) => setFast2SmsKey(e.target.value)}
+                placeholder={
+                  settings?.fast2sms_api_key_configured
+                    ? 'Leave blank to keep existing API key'
+                    : 'Paste your Fast2SMS Authorization API key'
+                }
+                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-500/60 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs text-slate-300">SMS Cooldown (minutes)</label>
+              <input
+                type="number"
+                min={1}
+                max={180}
+                value={cooldownMin}
+                onChange={(e) => setCooldownMin(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 focus:border-cyan-500/60 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => void handleTestSms()}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" />
+              Send Test SMS
+            </button>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-teal-500 px-5 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              Save All Settings
+            </button>
+          </div>
+        </section>
+      </form>
+
+      {/* Change Admin Password */}
+      <section className="panel-card rounded-2xl p-5 sm:p-6">
+        <div className="mb-4 flex items-center gap-2.5">
+          <KeyRound className="h-5 w-5 text-cyan-400" />
+          <div>
+            <h2 className="text-base font-bold text-slate-100">Change Administrator Password</h2>
+            <p className="text-xs text-slate-400">Account: <strong className="text-slate-200">{user.username}</strong></p>
+          </div>
+        </div>
+        <form onSubmit={(e) => void handleChangePassword(e)} className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <input
+            type="password"
+            required
+            value={currPass}
+            onChange={(e) => setCurrPass(e.target.value)}
+            placeholder="Current password"
+            className="rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-500/60 focus:outline-none"
+          />
+          <input
+            type="password"
+            required
+            minLength={8}
+            value={newPass}
+            onChange={(e) => setNewPass(e.target.value)}
+            placeholder="New password (min 8 chars)"
+            className="rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-500/60 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={busy}
+            className="rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-4 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25"
+          >
+            Update Password
+          </button>
+        </form>
+      </section>
+    </div>
+  );
+}

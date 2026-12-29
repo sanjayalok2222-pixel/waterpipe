@@ -1,0 +1,158 @@
+import { useEffect, useState } from 'react';
+import { api } from './api';
+import { AlertBanner } from './components/AlertBanner';
+import { Sidebar, type PageRoute } from './components/Sidebar';
+import { TopBar } from './components/TopBar';
+import { useTelemetry } from './hooks/useTelemetry';
+import { AdminLoginPage } from './pages/AdminLoginPage';
+import { AlertsPage } from './pages/AlertsPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { HistoryPage } from './pages/HistoryPage';
+import { SettingsPage } from './pages/SettingsPage';
+import type { AdminUser } from './types';
+
+const PAGE_META: Record<PageRoute, { title: string; subtitle: string }> = {
+  dashboard: {
+    title: 'Real-Time Water Flow Dashboard',
+    subtitle: 'Live ESP32 dual-motor telemetry, level indicators & alarm monitoring',
+  },
+  history: {
+    title: 'Water Consumption History',
+    subtitle: 'Permanent hourly, daily, and overall consumption records stored in SQLite',
+  },
+  alerts: {
+    title: 'Warning & Alarm Console',
+    subtitle: 'Motor 2 low-flow alarm history, buzzer events & Fast2SMS delivery logs',
+  },
+  settings: {
+    title: 'Administrator System Settings',
+    subtitle: 'Configure ESP32 USB serial, Fast2SMS mobile alerts & motor thresholds',
+  },
+  login: {
+    title: 'Administrator Access',
+    subtitle: 'Authenticate to configure alerts, mobile numbers & hardware settings',
+  },
+};
+
+export function App() {
+  const [activePage, setActivePage] = useState<PageRoute>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [user, setUser] = useState<AdminUser | null>(null);
+
+  const {
+    telemetry,
+    serial,
+    wsConnected,
+    chartPoints,
+    latestAlerts,
+    unackedCount,
+    toastAlert,
+    dismissToast,
+    refreshAlerts,
+    refreshBootstrap,
+  } = useTelemetry();
+
+  useEffect(() => {
+    api
+      .getCurrentUser()
+      .then((res) => setUser(res.user))
+      .catch(() => setUser(null));
+  }, []);
+
+  const handleNavigate = (page: PageRoute) => {
+    if (page === 'settings' && !user) {
+      setActivePage('login');
+      return;
+    }
+    setActivePage(page);
+  };
+
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } finally {
+      setUser(null);
+      if (activePage === 'settings') setActivePage('dashboard');
+    }
+  };
+
+  const meta = PAGE_META[activePage];
+
+  return (
+    <div className="scada-grid-bg flex min-h-screen bg-[#070c14] text-slate-100">
+      <Sidebar
+        activePage={activePage}
+        onNavigate={handleNavigate}
+        unackedCount={unackedCount}
+        serial={serial}
+        hardwareConnected={telemetry.hardwareConnected}
+        user={user}
+        onLogout={() => void handleLogout()}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar
+          title={meta.title}
+          subtitle={meta.subtitle}
+          systemStatus={telemetry.systemStatus}
+          wsConnected={wsConnected}
+          unackedCount={unackedCount}
+          onOpenMenu={() => setMobileMenuOpen(true)}
+          onOpenAlerts={() => handleNavigate('alerts')}
+        />
+
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <AlertBanner
+            telemetry={telemetry}
+            toastAlert={toastAlert}
+            onDismissToast={dismissToast}
+            onOpenAlerts={() => handleNavigate('alerts')}
+          />
+
+          {activePage === 'dashboard' && (
+            <DashboardPage
+              telemetry={telemetry}
+              serial={serial}
+              chartPoints={chartPoints}
+              latestAlerts={latestAlerts}
+              onGoToSettings={() => handleNavigate(user ? 'settings' : 'login')}
+              onGoToHistory={() => handleNavigate('history')}
+              onGoToAlerts={() => handleNavigate('alerts')}
+            />
+          )}
+
+          {activePage === 'history' && <HistoryPage />}
+
+          {activePage === 'alerts' && (
+            <AlertsPage
+              user={user}
+              onAlertAcknowledged={() => void refreshAlerts()}
+              onGoToLogin={() => handleNavigate('login')}
+            />
+          )}
+
+          {activePage === 'login' && (
+            <AdminLoginPage
+              onSuccess={(loggedInUser) => {
+                setUser(loggedInUser);
+                setActivePage('settings');
+              }}
+            />
+          )}
+
+          {activePage === 'settings' && user && (
+            <SettingsPage user={user} onSettingsChanged={() => void refreshBootstrap()} />
+          )}
+        </main>
+
+        <footer className="border-t border-slate-800/70 px-6 py-3 text-center text-[11px] text-slate-500">
+          AquaPulse SCADA · Smart Water Flow Monitoring &amp; Management System · Real-Time ESP32 USB Serial Integration
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,20 @@
+{
+  "name": "smart-water-flow-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Industrial Smart Water Flow Monitoring and Management System with real ESP32 USB Serial hardware integration, OLED/LCD display, Fast2SMS alerts, and permanent SQLite hourly history.",
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:backend": "npm --prefix backend run build",
+    "build:frontend": "npm --prefix frontend run build",
+    "build": "npm run build:backend && npm run build:frontend",
+    "start": "npm --prefix backend start",
+    "typecheck": "npm --prefix backend run typecheck && npm --prefix frontend run typecheck",
+    "db:init": "npm --prefix backend run db:init"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
