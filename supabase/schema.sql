@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS public.system_settings (
   motor1_max_flow_lpm DOUBLE PRECISION NOT NULL DEFAULT 150,
   motor2_max_flow_lpm DOUBLE PRECISION NOT NULL DEFAULT 150,
   motor2_warning_lpm DOUBLE PRECISION NOT NULL DEFAULT 60,
-  motor2_critical_lpm DOUBLE PRECISION NOT NULL DEFAULT 20,
+  motor2_critical_lpm DOUBLE PRECISION NOT NULL DEFAULT 60,
   flow_level_steps INTEGER NOT NULL DEFAULT 30,
   motor2_level_offset INTEGER NOT NULL DEFAULT 5,
   admin_mobile_number TEXT NOT NULL DEFAULT '',

@@ -3,6 +3,7 @@ import {
   BellRing,
   CheckCircle2,
   Cpu,
+  Database,
   KeyRound,
   RotateCcw,
   Save,
@@ -12,6 +13,12 @@ import {
   Volume2,
 } from 'lucide-react';
 import { api } from '../api';
+import {
+  clearSupabaseKey,
+  getSupabaseConfig,
+  saveSupabaseConfig,
+  testSupabaseConnection,
+} from '../services/supabaseClient';
 import type { AdminSettings, AdminUser, SerialStatusInfo } from '../types';
 
 interface SettingsPageProps {
@@ -42,13 +49,19 @@ export function SettingsPage({
   const [m1Max, setM1Max] = useState('150');
   const [m2Max, setM2Max] = useState('150');
   const [m2Warn, setM2Warn] = useState('60');
-  const [m2Crit, setM2Crit] = useState('20');
+  const [m2Crit, setM2Crit] = useState('60');
   const [levelSteps, setLevelSteps] = useState('30');
   const [levelOffset, setLevelOffset] = useState('5');
   const [smsEnabled, setSmsEnabled] = useState(false);
   const [mobile, setMobile] = useState('');
   const [fast2SmsKey, setFast2SmsKey] = useState('');
   const [cooldownMin, setCooldownMin] = useState('10');
+
+  // Supabase backend API key state
+  const initSb = getSupabaseConfig();
+  const [sbUrl, setSbUrl] = useState(initSb.url);
+  const [sbKey, setSbKey] = useState('');
+  const [sbKeySaved, setSbKeySaved] = useState(Boolean(initSb.anonKey));
 
   const [currPass, setCurrPass] = useState('');
   const [newPass, setNewPass] = useState('');
@@ -510,6 +523,108 @@ export function SettingsPage({
           </div>
         </section>
       </form>
+
+      {/* Backend API Key (Supabase Cloud) */}
+      <section className="panel-card rounded-2xl p-5 sm:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Database className="h-5 w-5 text-emerald-400" />
+            <div>
+              <h2 className="text-base font-bold text-slate-100">Backend API Key (Supabase Cloud)</h2>
+              <p className="text-xs text-slate-400">
+                Save your Supabase project URL &amp; anon/publishable API key for live cloud sync, hourly history &amp; alerts.
+              </p>
+            </div>
+          </div>
+          <span
+            className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+              sbKeySaved
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+            }`}
+          >
+            {sbKeySaved ? 'API KEY SAVED' : 'KEY NEEDED'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs text-slate-300">Supabase Project URL</label>
+            <input
+              type="text"
+              value={sbUrl}
+              onChange={(e) => setSbUrl(e.target.value)}
+              className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-xs text-slate-100 focus:border-emerald-500/60 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-300">
+              Backend API Key (<code className="text-cyan-300">anon public</code>: <code className="text-cyan-300">eyJ...</code> / <code className="text-cyan-300">sb_publishable_...</code>)
+            </label>
+            <input
+              type="password"
+              value={sbKey}
+              onChange={(e) => setSbKey(e.target.value)}
+              placeholder={sbKeySaved ? 'Saved — leave blank to keep existing API key' : 'Paste Supabase anon public / publishable API key'}
+              className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500/60 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setNotice(null);
+              void (async () => {
+                try {
+                  saveSupabaseConfig(sbUrl, sbKey || getSupabaseConfig().anonKey);
+                  setSbKey('');
+                  setSbKeySaved(Boolean(getSupabaseConfig().anonKey));
+                  const check = await testSupabaseConnection();
+                  setNotice({ kind: check.ok ? 'ok' : 'err', text: check.message });
+                } catch (err) {
+                  setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to save Supabase key' });
+                } finally {
+                  setBusy(false);
+                }
+              })();
+            }}
+            className="rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2 text-xs font-bold text-slate-950 hover:brightness-110 disabled:opacity-50"
+          >
+            Save &amp; Connect Backend
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setNotice(null);
+              void testSupabaseConnection()
+                .then((check) => setNotice({ kind: check.ok ? 'ok' : 'err', text: check.message }))
+                .finally(() => setBusy(false));
+            }}
+            className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            Test Backend Connection
+          </button>
+          {sbKeySaved && (
+            <button
+              type="button"
+              onClick={() => {
+                clearSupabaseKey();
+                setSbKeySaved(false);
+                setNotice({ kind: 'ok', text: 'Supabase API key cleared.' });
+              }}
+              className="rounded-xl border border-red-500/35 bg-red-500/12 px-3.5 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/20"
+            >
+              Clear Key
+            </button>
+          )}
+        </div>
+      </section>
 
       {/* Change Admin Password */}
       <section className="panel-card rounded-2xl p-5 sm:p-6">

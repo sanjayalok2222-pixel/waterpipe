@@ -75,7 +75,7 @@
 #define DEFAULT_M1_MAX_LPM        150.0f
 #define DEFAULT_M2_MAX_LPM        150.0f
 #define DEFAULT_M2_WARNING_LPM    60.0f   // Triggers buzzer + OLED WARNING + Web + Fast2SMS
-#define DEFAULT_M2_CRITICAL_LPM   20.0f
+#define DEFAULT_M2_CRITICAL_LPM   60.0f
 #define DEFAULT_M2_HYSTERESIS_LPM 3.0f
 
 // If true, buzzer pulses locally whenever M2 <= warning threshold even

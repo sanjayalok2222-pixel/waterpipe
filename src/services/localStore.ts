@@ -20,6 +20,7 @@ const KEYS = {
 };
 
 interface InternalSettings {
+  settings_version?: number;
   motor1_max_flow_lpm: number;
   motor2_max_flow_lpm: number;
   motor2_warning_lpm: number;
@@ -51,10 +52,11 @@ interface StoredCreds {
 }
 
 const DEFAULT_SETTINGS: InternalSettings = {
+  settings_version: 2,
   motor1_max_flow_lpm: 150,
   motor2_max_flow_lpm: 150,
   motor2_warning_lpm: 60,
-  motor2_critical_lpm: 20,
+  motor2_critical_lpm: 60,
   motor2_hysteresis_lpm: 3,
   flow_level_steps: 30,
   motor2_level_offset: 5,
@@ -118,7 +120,15 @@ function maskApiKey(key: string): string {
 }
 
 export function getInternalSettings(): InternalSettings {
-  return { ...DEFAULT_SETTINGS, ...readJson<Partial<InternalSettings>>(KEYS.settings, {}) };
+  const saved = readJson<Partial<InternalSettings>>(KEYS.settings, {});
+  const merged = { ...DEFAULT_SETTINGS, ...saved };
+  // One-time upgrade: move legacy default M2 critical (20) to 60 L/min
+  if ((saved.settings_version ?? 1) < 2 && saved.motor2_critical_lpm === 20) {
+    merged.motor2_critical_lpm = 60;
+    merged.settings_version = 2;
+    writeJson(KEYS.settings, merged);
+  }
+  return merged;
 }
 
 export function getPublicSettings(): AdminSettings {
@@ -147,8 +157,8 @@ export function updateSettings(patch: Record<string, unknown>): AdminSettings {
   const cur = getInternalSettings();
   const nextWarn = typeof patch.motor2_warning_lpm === 'number' ? patch.motor2_warning_lpm : cur.motor2_warning_lpm;
   const nextCrit = typeof patch.motor2_critical_lpm === 'number' ? patch.motor2_critical_lpm : cur.motor2_critical_lpm;
-  if (nextCrit >= nextWarn) {
-    throw new Error('Critical threshold must be lower than Warning threshold.');
+  if (nextCrit > nextWarn) {
+    throw new Error('Critical threshold cannot be higher than Warning threshold.');
   }
 
   let nextMobile = cur.sms_recipient_mobile;
