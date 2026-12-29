@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { esp32WifiClient, getSavedEsp32Ip, type WifiStatusSnapshot } from '../services/esp32Wifi';
 import {
   appendAlert,
   appendSample,
@@ -65,16 +66,39 @@ function formatTime(iso: string): string {
   });
 }
 
+function playBeep(critical: boolean): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = critical ? 'sawtooth' : 'square';
+    osc.frequency.value = critical ? 920 : 660;
+    gain.gain.value = 0.08;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + (critical ? 0.22 : 0.16));
+    osc.onended = () => void ctx.close();
+  } catch {
+    // autoplay blocked until user gesture
+  }
+}
+
 export function useTelemetry() {
   const [telemetry, setTelemetry] = useState<LiveTelemetryState>(() => buildOfflineTelemetry());
+  const [savedIp, setSavedIp] = useState<string>(() => getSavedEsp32Ip());
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [serial, setSerial] = useState<SerialStatusInfo>(() => ({
     connected: false,
+    mode: 'none',
+    ipAddress: null,
+    latencyMs: null,
     portPath: null,
     baudRate: getInternalSettings().serial_baud_rate,
     autoConnect: false,
-    lastError: isWebSerialSupported()
-      ? null
-      : 'Use Chrome or Edge on desktop for direct USB Web Serial ESP32 connection.',
+    lastError: null,
     lastPacketAt: null,
     packetsReceived: 0,
     rxBytes: 0,
@@ -101,15 +125,47 @@ export function useTelemetry() {
   const alarmStateRef = useRef<'NORMAL' | 'WARNING' | 'CRITICAL'>('NORMAL');
   const lastSmsMsRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
+  const soundEnabledRef = useRef(soundEnabled);
 
-  // Check if user previously paired an ESP32 USB port
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
   useEffect(() => {
     void webSerialClient.checkPairedPorts().then((has) => {
       setSerial((prev) => ({ ...prev, hasPairedPort: has }));
     });
   }, []);
 
-  // Watchdog: if ESP32 stops sending valid packets for > 10s while port stays open, flip back to waiting
+  // Blink browser tab title + optional beep while Motor 2 WARNING / CRITICAL is active
+  useEffect(() => {
+    const baseTitle = 'AquaPulse SCADA — Smart Water Flow Monitor';
+    if (telemetry.systemStatus !== 'WARNING' && telemetry.systemStatus !== 'CRITICAL') {
+      document.title = baseTitle;
+      return;
+    }
+
+    let toggle = false;
+    const isCrit = telemetry.systemStatus === 'CRITICAL';
+    const interval = window.setInterval(() => {
+      toggle = !toggle;
+      document.title = toggle
+        ? isCrit
+          ? '🚨 CRITICAL — M2 LOW FLOW!'
+          : '⚠️ WARNING — M2 LOW FLOW!'
+        : baseTitle;
+      if (toggle && soundEnabledRef.current) {
+        playBeep(isCrit);
+      }
+    }, isCrit ? 650 : 1200);
+
+    return () => {
+      window.clearInterval(interval);
+      document.title = baseTitle;
+    };
+  }, [telemetry.systemStatus]);
+
+  // Watchdog: flip offline if packets stop for > 10s
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (lastSampleMsRef.current > 0 && Date.now() - lastSampleMsRef.current > 10_000) {
@@ -153,10 +209,11 @@ export function useTelemetry() {
     toastTimerRef.current = window.setTimeout(() => setToastAlert(null), 9000);
   }, []);
 
-  const handleDiagnostics = useCallback((diag: SerialDiagnostics) => {
+  const handleSerialDiagnostics = useCallback((diag: SerialDiagnostics) => {
     setSerial((prev) => ({
       ...prev,
       connected: diag.connected,
+      mode: diag.connected ? 'usb' : prev.mode === 'wifi' ? prev.mode : 'none',
       portPath: diag.portLabel,
       baudRate: diag.baudRate,
       rxBytes: diag.rxBytes,
@@ -165,6 +222,20 @@ export function useTelemetry() {
       lastRawLines: diag.lastRawLines,
       lastError: diag.lastError,
       hasPairedPort: diag.hasPairedPort,
+    }));
+  }, []);
+
+  const handleWifiStatus = useCallback((wifi: WifiStatusSnapshot) => {
+    setSerial((prev) => ({
+      ...prev,
+      connected: wifi.connected,
+      mode: wifi.connected ? 'wifi' : prev.mode === 'usb' ? prev.mode : 'none',
+      ipAddress: wifi.baseUrl,
+      portPath: wifi.baseUrl ? wifi.baseUrl.replace(/^https?:\/\//, '') : null,
+      latencyMs: wifi.latencyMs,
+      packetsReceived: wifi.validPackets > 0 ? wifi.validPackets : prev.packetsReceived,
+      lastRawLines: wifi.lastRawResponse ? [wifi.lastRawResponse] : prev.lastRawLines,
+      lastError: wifi.lastError,
     }));
   }, []);
 
@@ -222,6 +293,7 @@ export function useTelemetry() {
         if (nextAlarm === 'WARNING' || nextAlarm === 'CRITICAL') {
           alarmTriggered = true;
           const threshold = nextAlarm === 'CRITICAL' ? s.motor2_critical_lpm : s.motor2_warning_lpm;
+          void esp32WifiClient.sendAlarm(true, nextAlarm);
           void webSerialClient.sendCommand({ cmd: 'alarm', active: true, severity: nextAlarm });
 
           const created = appendAlert({
@@ -250,6 +322,7 @@ export function useTelemetry() {
             }).then(() => refreshAlerts());
           }
         } else {
+          void esp32WifiClient.sendAlarm(false, 'NORMAL');
           void webSerialClient.sendCommand({ cmd: 'alarm', active: false, severity: 'NORMAL' });
           appendAlert({
             motor: 'Motor 2',
@@ -340,22 +413,62 @@ export function useTelemetry() {
     [refreshAlerts, showToast]
   );
 
+  const resetConnectionRefs = () => {
+    lastSampleMsRef.current = 0;
+    lastM1TotalRef.current = null;
+    lastM2TotalRef.current = null;
+    alarmStateRef.current = 'NORMAL';
+  };
+
+  const connectWifi = useCallback(
+    async (ipInput: string) => {
+      // Cleanly disconnect USB if active before switching to Wi-Fi IP
+      if (webSerialClient.isConnected()) {
+        await webSerialClient.disconnect();
+      }
+      resetConnectionRefs();
+      setSavedIp(ipInput.trim());
+
+      await esp32WifiClient.connect(ipInput, {
+        onPacket: handlePacket,
+        onStatus: handleWifiStatus,
+        onDisconnect: (reason) => {
+          resetConnectionRefs();
+          setSerial((prev) => ({
+            ...prev,
+            connected: false,
+            mode: 'none',
+            ipAddress: null,
+            portPath: null,
+            latencyMs: null,
+            lastError: reason ?? 'Lost Wi-Fi connection to ESP32.',
+          }));
+          setTelemetry(buildOfflineTelemetry());
+        },
+      });
+    },
+    [handlePacket, handleWifiStatus]
+  );
+
   const connectUsb = useCallback(
     async (baudOverride?: number, reusePaired = false) => {
+      if (esp32WifiClient.isConnected()) {
+        esp32WifiClient.disconnect();
+      }
+      resetConnectionRefs();
+
       const baud = baudOverride ?? getInternalSettings().serial_baud_rate;
       await webSerialClient.connect(
         baud,
         {
           onPacket: handlePacket,
-          onDiagnostics: handleDiagnostics,
+          onDiagnostics: handleSerialDiagnostics,
           onDisconnect: (reason) => {
-            lastSampleMsRef.current = 0;
-            lastM1TotalRef.current = null;
-            lastM2TotalRef.current = null;
-            alarmStateRef.current = 'NORMAL';
+            resetConnectionRefs();
             setSerial((prev) => ({
               ...prev,
               connected: false,
+              mode: 'none',
               portPath: null,
               lastError: reason ?? 'ESP32 USB disconnected.',
             }));
@@ -377,19 +490,20 @@ export function useTelemetry() {
         });
       }, 1500);
     },
-    [handleDiagnostics, handlePacket]
+    [handlePacket, handleSerialDiagnostics]
   );
 
-  const disconnectUsb = useCallback(async () => {
+  const disconnectAll = useCallback(async () => {
+    esp32WifiClient.disconnect();
     await webSerialClient.disconnect();
-    lastSampleMsRef.current = 0;
-    lastM1TotalRef.current = null;
-    lastM2TotalRef.current = null;
-    alarmStateRef.current = 'NORMAL';
+    resetConnectionRefs();
     setSerial((prev) => ({
       ...prev,
       connected: false,
+      mode: 'none',
+      ipAddress: null,
       portPath: null,
+      latencyMs: null,
       lastError: null,
     }));
     setTelemetry(buildOfflineTelemetry());
@@ -404,14 +518,17 @@ export function useTelemetry() {
   return {
     telemetry,
     serial,
-    wsConnected: telemetry.hardwareConnected,
+    savedIp,
+    soundEnabled,
+    setSoundEnabled,
     chartPoints,
     latestAlerts,
     unackedCount,
     toastAlert,
     webSerialSupported: isWebSerialSupported(),
+    connectWifi,
     connectUsb,
-    disconnectUsb,
+    disconnectUsb: disconnectAll,
     dismissToast: () => setToastAlert(null),
     refreshAlerts,
     refreshBootstrap: refreshSettingsView,

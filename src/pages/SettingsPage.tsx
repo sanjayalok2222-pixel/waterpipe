@@ -17,7 +17,9 @@ import type { AdminSettings, AdminUser, SerialStatusInfo } from '../types';
 interface SettingsPageProps {
   user: AdminUser;
   serial: SerialStatusInfo;
+  savedIp: string;
   webSerialSupported: boolean;
+  onConnectWifi: (ip: string) => Promise<void>;
   onConnectUsb: (baudRate?: number) => Promise<void>;
   onDisconnectUsb: () => Promise<void>;
   onSettingsChanged: () => void;
@@ -26,13 +28,16 @@ interface SettingsPageProps {
 export function SettingsPage({
   user,
   serial,
+  savedIp,
   webSerialSupported,
+  onConnectWifi,
   onConnectUsb,
   onDisconnectUsb,
   onSettingsChanged,
 }: SettingsPageProps) {
   const [settings, setSettings] = useState<AdminSettings | null>(null);
   const [baudRate, setBaudRate] = useState(115200);
+  const [ipInput, setIpInput] = useState(savedIp || '192.168.4.1');
 
   const [m1Max, setM1Max] = useState('150');
   const [m2Max, setM2Max] = useState('150');
@@ -105,6 +110,19 @@ export function SettingsPage({
       onSettingsChanged();
     } catch (err) {
       setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to save settings' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConnectWifi = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await onConnectWifi(ipInput.trim());
+      setNotice({ kind: 'ok', text: `Connected live to ESP32 at ${ipInput.trim()}!` });
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to connect to ESP32 IP' });
     } finally {
       setBusy(false);
     }
@@ -222,6 +240,24 @@ export function SettingsPage({
               Connect your ESP32 directly from Chrome or Edge over USB — no local backend server required.
             </p>
           </div>
+        </div>
+
+        <div className="mb-4 flex flex-col gap-2.5 sm:flex-row">
+          <input
+            type="text"
+            value={ipInput}
+            onChange={(e) => setIpInput(e.target.value)}
+            placeholder="ESP32 IP Address (e.g. 192.168.1.45 or 192.168.4.1)"
+            className="flex-1 rounded-xl border border-slate-700 bg-[#080f1a] px-3.5 py-2.5 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-500/60 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => void handleConnectWifi()}
+            disabled={busy}
+            className="rounded-xl bg-gradient-to-r from-cyan-500 to-teal-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:brightness-110 disabled:opacity-50"
+          >
+            Connect ESP32 IP
+          </button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">

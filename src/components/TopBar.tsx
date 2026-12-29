@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, Menu, Radio, Wifi, WifiOff } from 'lucide-react';
+import { Bell, Menu, Radio, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
 import type { SerialStatusInfo, SystemStatus } from '../types';
 import { StatusBadge } from './StatusBadge';
 
@@ -9,6 +9,8 @@ interface TopBarProps {
   systemStatus: SystemStatus;
   hardwareConnected: boolean;
   serial: SerialStatusInfo;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
   unackedCount: number;
   onOpenMenu: () => void;
   onOpenAlerts: () => void;
@@ -20,6 +22,8 @@ export function TopBar({
   systemStatus,
   hardwareConnected,
   serial,
+  soundEnabled,
+  onToggleSound,
   unackedCount,
   onOpenMenu,
   onOpenAlerts,
@@ -84,6 +88,19 @@ export function TopBar({
             hour12: true,
           })}
         </div>
+
+        <button
+          onClick={onToggleSound}
+          title={soundEnabled ? 'Mute warning alarm sound' : 'Enable warning alarm sound'}
+          className={`rounded-lg border p-2 transition ${
+            soundEnabled
+              ? 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+              : 'border-slate-800 bg-slate-900/80 text-slate-500 hover:text-slate-300'
+          }`}
+          aria-label="Toggle alarm sound"
+        >
+          {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+        </button>
 
         <button
           onClick={onOpenAlerts}

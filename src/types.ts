@@ -33,6 +33,9 @@ export interface LiveTelemetryState {
 
 export interface SerialStatusInfo {
   connected: boolean;
+  mode?: 'wifi' | 'usb' | 'none';
+  ipAddress?: string | null;
+  latencyMs?: number | null;
   portPath: string | null;
   baudRate: number;
   autoConnect: boolean;

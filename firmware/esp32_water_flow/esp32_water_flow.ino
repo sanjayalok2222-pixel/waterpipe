@@ -1,7 +1,12 @@
 /*
  * =========================================================================
  * AquaPulse SCADA — Smart Water Flow Monitoring & Management System
- * ESP32 Dual-Motor Flow Firmware (USB Serial + OLED/LCD + Buzzer Alarm)
+ * ESP32 Dual-Motor Flow Firmware
+ *   • Wi-Fi HTTP JSON Server (connect from web dashboard via IP address!)
+ *   • SoftAP fallback hotspot (192.168.4.1) if router Wi-Fi is unset
+ *   • USB Serial JSON Stream (115200 baud)
+ *   • Physical OLED SSD1306 / 16x2 LCD / 20x4 LCD showing live flows + IP
+ *   • Autonomous Buzzer Warning Alarm (Motor 2 <= 60 L/min)
  * =========================================================================
  *
  * Required Arduino Libraries (install via Arduino IDE Library Manager):
@@ -13,12 +18,20 @@
  *     2. LiquidCrystal I2C (by Frank de Brabander)
  *
  * Board: "ESP32 Dev Module" (espressif/arduino-esp32)
- * Serial Protocol: JSON lines at 115200 baud over USB
+ * Wi-Fi Endpoints:
+ *   GET  /            -> Live status page
+ *   GET  /api/data    -> Real-time JSON packet (CORS + Private Network enabled)
+ *   GET  /api/alarm?active=1&severity=WARNING
+ *   GET  /api/buzz?ms=1500
+ *   GET  /api/config?m1_max=150&m2_max=150&m2_warn=60&m2_crit=20&hyst=3
+ *   GET  /api/reset
  */
 
 #include <Arduino.h>
 #include <Wire.h>
 #include <ArduinoJson.h>
+#include <WiFi.h>
+#include <WebServer.h>
 #include "config.h"
 
 #if DISPLAY_TYPE == DISPLAY_OLED_SSD1306
@@ -32,6 +45,11 @@
   #include <LiquidCrystal_I2C.h>
   LiquidCrystal_I2C lcd(LCD_I2C_ADDR, 20, 4);
 #endif
+
+WebServer httpServer(HTTP_SERVER_PORT);
+String deviceIpStr = "0.0.0.0";
+bool wifiConnected = false;
+bool apModeActive  = false;
 
 // Volatile pulse counters incremented inside hardware ISRs
 volatile unsigned long m1PulseCount = 0;
@@ -47,7 +65,7 @@ float m2TotalLitres = 0.0f;
 float m1FlowLpm = 0.0f;
 float m2FlowLpm = 0.0f;
 
-// Dynamic thresholds (can be updated live from Node.js backend via USB)
+// Dynamic thresholds (can be updated live via USB or HTTP /api/config)
 float m1MaxLpm      = DEFAULT_M1_MAX_LPM;
 float m2MaxLpm      = DEFAULT_M2_MAX_LPM;
 float m2WarnLpm     = DEFAULT_M2_WARNING_LPM;
@@ -76,6 +94,158 @@ void IRAM_ATTR onMotor2Pulse() {
   m2PulseCount++;
 }
 
+String buildTelemetryJson() {
+  StaticJsonDocument<384> doc;
+  doc["device"]    = DEVICE_ID;
+  doc["fw"]        = FIRMWARE_VERSION;
+  doc["ip"]        = deviceIpStr;
+  doc["wifi"]      = wifiConnected ? "STA" : (apModeActive ? "AP" : "OFF");
+  doc["m1_flow"]   = serialized(String(m1FlowLpm, 2));
+  doc["m2_flow"]   = serialized(String(m2FlowLpm, 2));
+  doc["m1_total"]  = serialized(String(m1TotalLitres, 3));
+  doc["m2_total"]  = serialized(String(m2TotalLitres, 3));
+  doc["m1_pulses"] = m1TotalPulses;
+  doc["m2_pulses"] = m2TotalPulses;
+  doc["alarm"]     = (localAlarmActive || remoteAlarmActive);
+  doc["severity"]  = (localAlarmActive || remoteAlarmActive) ? (criticalAlarm ? "CRITICAL" : "WARNING") : "NORMAL";
+  doc["buzzer"]    = buzzerOutputOn;
+  doc["uptime"]    = millis() / 1000UL;
+
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+void addCorsHeaders() {
+  httpServer.sendHeader("Access-Control-Allow-Origin", "*");
+  httpServer.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  httpServer.sendHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  httpServer.sendHeader("Access-Control-Allow-Private-Network", "true");
+  httpServer.sendHeader("Cache-Control", "no-store");
+}
+
+void handleOptions() {
+  addCorsHeaders();
+  httpServer.send(204, "text/plain", "");
+}
+
+void handleRoot() {
+  addCorsHeaders();
+  String html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><title>AquaPulse ESP32</title></head>"
+                "<body style='font-family:sans-serif;background:#08101c;color:#e2e8f0;padding:24px'>"
+                "<h2>AquaPulse ESP32 Water Flow Node</h2>"
+                "<p><b>IP Address:</b> " + deviceIpStr + "</p>"
+                "<p><b>Motor 1:</b> " + String(m1FlowLpm, 1) + " L/min</p>"
+                "<p><b>Motor 2:</b> " + String(m2FlowLpm, 1) + " L/min</p>"
+                "<p><b>Alarm:</b> " + String((localAlarmActive || remoteAlarmActive) ? "ACTIVE (M2 LOW)" : "NORMAL") + "</p>"
+                "<p><a style='color:#22d3ee' href='/api/data'>View JSON (/api/data)</a></p>"
+                "</body></html>";
+  httpServer.send(200, "text/html", html);
+}
+
+void handleApiData() {
+  addCorsHeaders();
+  httpServer.send(200, "application/json", buildTelemetryJson());
+}
+
+void handleApiAlarm() {
+  addCorsHeaders();
+  if (httpServer.hasArg("active")) {
+    String a = httpServer.arg("active");
+    remoteAlarmActive = (a == "1" || a == "true" || a == "ON");
+  }
+  if (httpServer.hasArg("severity") && httpServer.arg("severity") == "CRITICAL") {
+    criticalAlarm = true;
+  }
+  httpServer.send(200, "application/json", String("{\"ok\":true,\"alarm\":") + (remoteAlarmActive ? "true" : "false") + "}");
+}
+
+void handleApiBuzz() {
+  addCorsHeaders();
+  unsigned long dur = httpServer.hasArg("ms") ? httpServer.arg("ms").toInt() : 1500UL;
+  if (dur < 200UL) dur = 200UL;
+  if (dur > 10000UL) dur = 10000UL;
+  buzzTestUntilMs = millis() + dur;
+  httpServer.send(200, "application/json", "{\"ok\":true,\"buzzer\":\"test_started\"}");
+}
+
+void handleApiConfig() {
+  addCorsHeaders();
+  if (httpServer.hasArg("m1_max")) m1MaxLpm = httpServer.arg("m1_max").toFloat();
+  if (httpServer.hasArg("m2_max")) m2MaxLpm = httpServer.arg("m2_max").toFloat();
+  if (httpServer.hasArg("m2_warn")) m2WarnLpm = httpServer.arg("m2_warn").toFloat();
+  if (httpServer.hasArg("m2_crit")) m2CritLpm = httpServer.arg("m2_crit").toFloat();
+  if (httpServer.hasArg("hyst")) m2HystLpm = httpServer.arg("hyst").toFloat();
+  httpServer.send(200, "application/json", "{\"ok\":true,\"config\":\"updated\"}");
+}
+
+void handleApiReset() {
+  addCorsHeaders();
+  noInterrupts();
+  m1PulseCount = 0;
+  m2PulseCount = 0;
+  interrupts();
+  m1TotalPulses = 0;
+  m2TotalPulses = 0;
+  m1TotalLitres = 0.0f;
+  m2TotalLitres = 0.0f;
+  httpServer.send(200, "application/json", "{\"ok\":true,\"totals\":\"reset\"}");
+}
+
+void initWifiAndServer() {
+#if WIFI_ENABLED
+  if (strlen(WIFI_SSID) > 0) {
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    unsigned long startMs = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - startMs < WIFI_CONNECT_TIMEOUT_MS) {
+      delay(250);
+    }
+    if (WiFi.status() == WL_CONNECTED) {
+      wifiConnected = true;
+      deviceIpStr = WiFi.localIP().toString();
+    }
+  }
+
+  // Fallback to SoftAP hotspot if router Wi-Fi is unset or failed
+  if (!wifiConnected) {
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP(AP_SSID, AP_PASSWORD);
+    apModeActive = true;
+    deviceIpStr = WiFi.softAPIP().toString(); // 192.168.4.1
+  }
+
+  httpServer.on("/", HTTP_GET, handleRoot);
+  httpServer.on("/api/data", HTTP_GET, handleApiData);
+  httpServer.on("/data", HTTP_GET, handleApiData);
+  httpServer.on("/status", HTTP_GET, handleApiData);
+  httpServer.on("/api/alarm", HTTP_GET, handleApiAlarm);
+  httpServer.on("/api/alarm", HTTP_POST, handleApiAlarm);
+  httpServer.on("/api/buzz", HTTP_GET, handleApiBuzz);
+  httpServer.on("/api/buzz", HTTP_POST, handleApiBuzz);
+  httpServer.on("/api/config", HTTP_GET, handleApiConfig);
+  httpServer.on("/api/config", HTTP_POST, handleApiConfig);
+  httpServer.on("/api/reset", HTTP_GET, handleApiReset);
+  httpServer.on("/api/reset", HTTP_POST, handleApiReset);
+
+  httpServer.on("/api/data", HTTP_OPTIONS, handleOptions);
+  httpServer.on("/api/alarm", HTTP_OPTIONS, handleOptions);
+  httpServer.on("/api/buzz", HTTP_OPTIONS, handleOptions);
+  httpServer.on("/api/config", HTTP_OPTIONS, handleOptions);
+  httpServer.on("/api/reset", HTTP_OPTIONS, handleOptions);
+  httpServer.onNotFound(handleOptions);
+
+  httpServer.begin();
+
+  StaticJsonDocument<192> wifiDoc;
+  wifiDoc["type"] = "wifi";
+  wifiDoc["mode"] = wifiConnected ? "STA" : "AP";
+  wifiDoc["ip"]   = deviceIpStr;
+  serializeJson(wifiDoc, Serial);
+  Serial.println();
+#endif
+}
+
 void initPhysicalDisplay() {
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
 
@@ -85,12 +255,13 @@ void initPhysicalDisplay() {
     display.clearDisplay();
     display.setTextColor(SSD1306_WHITE);
     display.setTextSize(1);
-    display.setCursor(8, 12);
+    display.setCursor(8, 10);
     display.println("AquaPulse SCADA");
-    display.setCursor(8, 28);
-    display.println("Smart Water Monitor");
-    display.setCursor(8, 44);
-    display.println("USB Serial Ready...");
+    display.setCursor(8, 26);
+    display.print("IP: ");
+    display.println(deviceIpStr);
+    display.setCursor(8, 42);
+    display.println(wifiConnected ? "Wi-Fi Connected!" : "AP: AquaPulse-ESP32");
     display.display();
   }
 #elif DISPLAY_TYPE == DISPLAY_LCD_16X2 || DISPLAY_TYPE == DISPLAY_LCD_20X4
@@ -100,7 +271,7 @@ void initPhysicalDisplay() {
   lcd.setCursor(0, 0);
   lcd.print("AquaPulse SCADA");
   lcd.setCursor(0, 1);
-  lcd.print("Initializing...");
+  lcd.print(deviceIpStr);
   displayReady = true;
 #endif
 }
@@ -114,32 +285,30 @@ void renderDisplay() {
 
   if (anyAlarm) {
     // High-contrast inverted WARNING / CRITICAL header
-    display.fillRect(0, 0, 128, 16, SSD1306_WHITE);
+    display.fillRect(0, 0, 128, 15, SSD1306_WHITE);
     display.setTextColor(SSD1306_BLACK);
     display.setTextSize(1);
     display.setCursor(criticalAlarm ? 16 : 22, 4);
     display.println(criticalAlarm ? "!! CRITICAL !!" : "!! WARNING !!");
 
     display.setTextColor(SSD1306_WHITE);
-    display.setCursor(0, 20);
-    display.print("M2 LOW FLOW: ");
+    display.setCursor(0, 19);
+    display.print("M2 LOW: ");
     display.print(m2FlowLpm, 1);
-    display.println(" L/m");
-
-    display.setCursor(0, 32);
-    display.print("LIMIT: <= ");
-    display.print(criticalAlarm ? m2CritLpm : m2WarnLpm, 0);
     display.println(" L/min");
 
-    display.setCursor(0, 44);
+    display.setCursor(0, 31);
     display.print("M1: ");
     display.print(m1FlowLpm, 1);
     display.println(" L/min");
 
+    display.setCursor(0, 43);
+    display.print("BUZZER ON <= ");
+    display.println(criticalAlarm ? m2CritLpm : m2WarnLpm, 0);
+
     display.setCursor(0, 55);
-    display.print("BUZZER ON | T:");
-    display.print(m1TotalLitres + m2TotalLitres, 0);
-    display.print("L");
+    display.print("IP:");
+    display.print(deviceIpStr);
   } else {
     display.setTextColor(SSD1306_WHITE);
     display.setTextSize(1);
@@ -147,25 +316,24 @@ void renderDisplay() {
     display.print("WATER FLOW  [NORMAL]");
     display.drawLine(0, 10, 128, 10, SSD1306_WHITE);
 
-    display.setCursor(0, 16);
+    display.setCursor(0, 15);
     display.print("M1: ");
     display.print(m1FlowLpm, 1);
     display.println(" L/min");
 
-    display.setCursor(0, 28);
+    display.setCursor(0, 27);
     display.print("M2: ");
     display.print(m2FlowLpm, 1);
     display.println(" L/min");
 
-    display.setCursor(0, 41);
+    display.setCursor(0, 40);
     display.print("TOT: ");
     display.print(m1TotalLitres + m2TotalLitres, 1);
     display.println(" L");
 
     display.setCursor(0, 54);
-    display.print("WARN<= ");
-    display.print(m2WarnLpm, 0);
-    display.print(" | USB OK");
+    display.print("IP:");
+    display.print(deviceIpStr);
   }
 
   display.display();
@@ -186,9 +354,7 @@ void renderDisplay() {
     lcd.print(" M2:");
     lcd.print(m2FlowLpm, 1);
     lcd.setCursor(0, 1);
-    lcd.print("Tot:");
-    lcd.print(m1TotalLitres + m2TotalLitres, 1);
-    lcd.print("L OK");
+    lcd.print(deviceIpStr);
   }
 
 #elif DISPLAY_TYPE == DISPLAY_LCD_20X4
@@ -204,9 +370,8 @@ void renderDisplay() {
   lcd.print(m2FlowLpm, 1);
   lcd.print(anyAlarm ? " LOW!" : " L/min");
   lcd.setCursor(0, 3);
-  lcd.print("Total: ");
-  lcd.print(m1TotalLitres + m2TotalLitres, 1);
-  lcd.print(" L");
+  lcd.print("IP: ");
+  lcd.print(deviceIpStr);
 #endif
 }
 
@@ -240,7 +405,6 @@ void evaluateLocalAlarm() {
   if (!localAlarmArmed && m2FlowLpm > m2WarnLpm + m2HystLpm) {
     localAlarmArmed = true;
   }
-
   if (!localAlarmArmed) return;
 
   if (m2FlowLpm <= m2CritLpm) {
@@ -317,24 +481,6 @@ void readSerialCommands() {
   }
 }
 
-void emitTelemetryPacket() {
-  StaticJsonDocument<320> doc;
-  doc["device"]    = DEVICE_ID;
-  doc["fw"]        = FIRMWARE_VERSION;
-  doc["m1_flow"]   = serialized(String(m1FlowLpm, 2));
-  doc["m2_flow"]   = serialized(String(m2FlowLpm, 2));
-  doc["m1_total"]  = serialized(String(m1TotalLitres, 3));
-  doc["m2_total"]  = serialized(String(m2TotalLitres, 3));
-  doc["m1_pulses"] = m1TotalPulses;
-  doc["m2_pulses"] = m2TotalPulses;
-  doc["alarm"]     = (localAlarmActive || remoteAlarmActive);
-  doc["buzzer"]    = buzzerOutputOn;
-  doc["uptime"]    = millis() / 1000UL;
-
-  serializeJson(doc, Serial);
-  Serial.println();
-}
-
 void setup() {
   Serial.begin(SERIAL_BAUD_RATE);
   delay(250);
@@ -350,12 +496,14 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(FLOW_SENSOR_M1_PIN), onMotor1Pulse, FALLING);
   attachInterrupt(digitalPinToInterrupt(FLOW_SENSOR_M2_PIN), onMotor2Pulse, FALLING);
 
+  initWifiAndServer();
   initPhysicalDisplay();
 
   StaticJsonDocument<192> bootDoc;
   bootDoc["type"] = "boot";
   bootDoc["device"] = DEVICE_ID;
   bootDoc["fw"] = FIRMWARE_VERSION;
+  bootDoc["ip"] = deviceIpStr;
   bootDoc["status"] = "READY";
   serializeJson(bootDoc, Serial);
   Serial.println();
@@ -364,6 +512,9 @@ void setup() {
 }
 
 void loop() {
+#if WIFI_ENABLED
+  httpServer.handleClient();
+#endif
   readSerialCommands();
   updateBuzzer();
 
@@ -373,7 +524,6 @@ void loop() {
   if (elapsedMs >= REPORT_INTERVAL_MS) {
     lastReportMs = now;
 
-    // Atomically snapshot and clear ISR pulse counters
     noInterrupts();
     unsigned long p1 = m1PulseCount;
     unsigned long p2 = m2PulseCount;
@@ -385,20 +535,19 @@ void loop() {
     m2TotalPulses += p2;
 
     float elapsedSec = elapsedMs / 1000.0f;
-
-    // Convert pulses/sec to L/min using calibration factor
     float m1Freq = p1 / elapsedSec;
     float m2Freq = p2 / elapsedSec;
 
     m1FlowLpm = (M1_CALIBRATION_FACTOR > 0.0f) ? (m1Freq / M1_CALIBRATION_FACTOR) : 0.0f;
     m2FlowLpm = (M2_CALIBRATION_FACTOR > 0.0f) ? (m2Freq / M2_CALIBRATION_FACTOR) : 0.0f;
 
-    // Integrate exact litres for this interval
     m1TotalLitres += (m1FlowLpm * elapsedSec) / 60.0f;
     m2TotalLitres += (m2FlowLpm * elapsedSec) / 60.0f;
 
     evaluateLocalAlarm();
     renderDisplay();
-    emitTelemetryPacket();
+
+    // Continue emitting JSON over USB Serial too
+    Serial.println(buildTelemetryJson());
   }
 }

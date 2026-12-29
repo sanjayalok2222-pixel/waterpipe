@@ -15,6 +15,7 @@ import {
   logoutAdmin,
   updateSettings as storeUpdateSettings,
 } from './services/localStore';
+import { esp32WifiClient } from './services/esp32Wifi';
 import { webSerialClient } from './services/webSerial';
 import type {
   AdminSettings,
@@ -102,15 +103,18 @@ export const api = {
     payload: Record<string, unknown>
   ): Promise<{ settings: AdminSettings; syncedToHardware: boolean }> => {
     const settings = storeUpdateSettings(payload);
-    const syncedToHardware = await webSerialClient.sendCommand({
-      cmd: 'config',
+    const cfg = {
       m1_max: settings.motor1_max_flow_lpm,
       m2_max: settings.motor2_max_flow_lpm,
       m2_warn: settings.motor2_warning_lpm,
       m2_crit: settings.motor2_critical_lpm,
       hyst: settings.motor2_hysteresis_lpm,
-    });
-    return { settings, syncedToHardware };
+    };
+    const [wifiOk, usbOk] = await Promise.all([
+      esp32WifiClient.sendConfig(cfg),
+      webSerialClient.sendCommand({ cmd: 'config', ...cfg }),
+    ]);
+    return { settings, syncedToHardware: wifiOk || usbOk };
   },
 
   getSerialPorts: async (): Promise<{ ports: SerialPortOption[]; status: SerialStatusInfo }> => ({
@@ -119,17 +123,26 @@ export const api = {
   }),
 
   testBuzzer: async (durationMs = 1500): Promise<{ ok: boolean; message: string }> => {
-    const sent = await webSerialClient.sendCommand({
-      cmd: 'buzz_test',
-      duration_ms: Math.min(10000, Math.max(200, durationMs)),
-    });
-    if (!sent) throw new Error('ESP32 is not connected over USB Web Serial. Connect your device first.');
-    return { ok: true, message: 'Buzzer test command sent to ESP32 over USB.' };
+    const dur = Math.min(10000, Math.max(200, durationMs));
+    const wifiOk = await esp32WifiClient.sendBuzzerTest(dur);
+    const usbOk = !wifiOk && (await webSerialClient.sendCommand({ cmd: 'buzz_test', duration_ms: dur }));
+    if (!wifiOk && !usbOk) {
+      throw new Error('ESP32 is not connected. Connect via Wi-Fi IP Address or USB Serial first.');
+    }
+    return {
+      ok: true,
+      message: wifiOk
+        ? 'Buzzer test command sent to ESP32 over Wi-Fi IP.'
+        : 'Buzzer test command sent to ESP32 over USB.',
+    };
   },
 
   resetEsp32Totals: async (): Promise<{ ok: boolean; message: string }> => {
-    const sent = await webSerialClient.sendCommand({ cmd: 'reset_totals' });
-    if (!sent) throw new Error('ESP32 is not connected over USB Web Serial.');
+    const wifiOk = await esp32WifiClient.sendResetTotals();
+    const usbOk = !wifiOk && (await webSerialClient.sendCommand({ cmd: 'reset_totals' }));
+    if (!wifiOk && !usbOk) {
+      throw new Error('ESP32 is not connected via Wi-Fi IP or USB Serial.');
+    }
     return { ok: true, message: 'Reset command sent to ESP32 totalizer.' };
   },
 

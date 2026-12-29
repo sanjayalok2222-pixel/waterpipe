@@ -26,7 +26,8 @@ Open `http://localhost:5173` in **Chrome** or **Edge** desktop.
 
 ## Features
 
-- **Direct ESP32 USB Connection (Web Serial API):** Connects straight from the browser to the ESP32 at `115200` baud — reads live JSON packets and sends `alarm`, `buzz_test`, `config`, and `reset_totals` commands back over USB.
+- **ESP32 Wi-Fi IP Connection & USB Serial:** Enter your ESP32's IP address (e.g. `192.168.1.45` or `192.168.4.1` in hotspot mode `AquaPulse-ESP32` / `12345678`) directly on the dashboard to poll `/api/data` in real time — **or** connect over USB via Web Serial API.
+- **Full-Site Blinking Warning System:** When Motor 2 drops to **≤ 60 L/min** (warning) or **≤ 20 L/min** (critical), the entire site border blinks amber/red, the browser tab title flashes, an optional alarm sound beeps, the ESP32 buzzer activates, and the ESP32 OLED/LCD displays `!! WARNING !!`.
 - **Two Motor Flow Monitoring:** Initial config **Motor 1: 150 L/min**, **Motor 2: 150 L/min**. Includes radial SVG flow gauges and 30-segment vertical level bars where **Motor 2's level indicator always remains 5 levels lower than Motor 1's indicator** (`max(0, m1Level - 5)`).
 - **Water Consumption History:** Automatically accumulates separate Motor 1 and Motor 2 consumption per hour in permanent browser `localStorage`, with **Hourly / Daily / Overall** charts, date filtering, and **CSV export**.
 - **Warning & Alarm System:** When Motor 2 drops to **≤ 60 L/min** (warning) or **≤ 20 L/min** (critical), activates the ESP32 buzzer, switches the ESP32 OLED/LCD display to `!! WARNING !!`, flashes a dashboard alert banner, and logs the event + Fast2SMS attempt.

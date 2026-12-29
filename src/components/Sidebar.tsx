@@ -165,16 +165,17 @@ export function Sidebar({
                 }`}
               />
             </div>
-            <div className="mt-2 font-mono text-[11px] text-slate-300">
+            <div className="mt-2 font-mono text-[11px] text-slate-300 truncate">
               {hardwareConnected
-                ? `LIVE · ${serial.portPath ?? 'ESP32 USB'}`
+                ? `LIVE · ${serial.portPath ?? 'ESP32'}`
                 : serial.connected
-                  ? `WAITING DATA · ${serial.portPath ?? 'USB'}`
+                  ? `WAITING · ${serial.portPath ?? 'ESP32'}`
                   : 'DISCONNECTED'}
             </div>
             <div className="mt-0.5 text-[10px] text-slate-500">
-              Baud {serial.baudRate} · Packets: {serial.packetsReceived.toLocaleString()}
-              {serial.connected && (serial.rxBytes ?? 0) > 0 ? ` · RX ${(serial.rxBytes ?? 0).toLocaleString()}B` : ''}
+              {serial.mode === 'wifi'
+                ? `Wi-Fi IP · ${serial.latencyMs ?? '--'}ms · Pkts: ${serial.packetsReceived}`
+                : `Baud ${serial.baudRate} · Pkts: ${serial.packetsReceived}`}
             </div>
           </div>
 

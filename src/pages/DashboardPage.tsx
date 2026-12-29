@@ -19,8 +19,10 @@ import type { AlertRecord, LiveTelemetryState, SerialStatusInfo } from '../types
 interface DashboardPageProps {
   telemetry: LiveTelemetryState;
   serial: SerialStatusInfo;
+  savedIp: string;
   chartPoints: LiveDataPoint[];
   latestAlerts: AlertRecord[];
+  onConnectWifi: (ip: string) => Promise<void>;
   onConnectUsb: () => void;
   onDisconnectUsb: () => void;
   onGoToSettings: () => void;
@@ -31,8 +33,10 @@ interface DashboardPageProps {
 export function DashboardPage({
   telemetry,
   serial,
+  savedIp,
   chartPoints,
   latestAlerts,
+  onConnectWifi,
   onConnectUsb,
   onDisconnectUsb,
   onGoToSettings,
@@ -55,8 +59,10 @@ export function DashboardPage({
       {!telemetry.hardwareConnected && (
         <EmptyHardwareState
           serial={serial}
+          savedIp={savedIp}
+          onConnectWifi={onConnectWifi}
           onConnectUsb={onConnectUsb}
-          onDisconnectUsb={onDisconnectUsb}
+          onDisconnect={onDisconnectUsb}
           onGoToSettings={onGoToSettings}
         />
       )}

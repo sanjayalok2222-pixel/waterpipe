@@ -14,7 +14,7 @@ import type { AdminUser } from './types';
 const PAGE_META: Record<PageRoute, { title: string; subtitle: string }> = {
   dashboard: {
     title: 'Real-Time Water Flow Dashboard',
-    subtitle: 'Live ESP32 dual-motor telemetry via Web Serial USB & alarm monitoring',
+    subtitle: 'Connect ESP32 via Wi-Fi IP Address or USB Serial · live dual-motor alarm monitoring',
   },
   history: {
     title: 'Water Consumption History',
@@ -26,7 +26,7 @@ const PAGE_META: Record<PageRoute, { title: string; subtitle: string }> = {
   },
   settings: {
     title: 'Administrator System Settings',
-    subtitle: 'Configure ESP32 Web Serial USB, Fast2SMS mobile alerts & motor thresholds',
+    subtitle: 'Configure ESP32 IP Address, USB Web Serial, Fast2SMS & motor thresholds',
   },
   login: {
     title: 'Administrator Access',
@@ -42,11 +42,15 @@ export function App() {
   const {
     telemetry,
     serial,
+    savedIp,
+    soundEnabled,
+    setSoundEnabled,
     chartPoints,
     latestAlerts,
     unackedCount,
     toastAlert,
     webSerialSupported,
+    connectWifi,
     connectUsb,
     disconnectUsb,
     dismissToast,
@@ -84,14 +88,20 @@ export function App() {
     });
   };
 
-  const handleQuickDisconnectUsb = () => {
+  const handleQuickDisconnect = () => {
     void disconnectUsb();
   };
 
   const meta = PAGE_META[activePage];
+  const siteAlarmClass =
+    telemetry.systemStatus === 'CRITICAL'
+      ? 'site-critical-blink'
+      : telemetry.systemStatus === 'WARNING'
+        ? 'site-warning-blink'
+        : '';
 
   return (
-    <div className="scada-grid-bg flex min-h-screen bg-[#070c14] text-slate-100">
+    <div className={`scada-grid-bg flex min-h-screen bg-[#070c14] text-slate-100 ${siteAlarmClass}`}>
       <Sidebar
         activePage={activePage}
         onNavigate={handleNavigate}
@@ -111,6 +121,8 @@ export function App() {
           systemStatus={telemetry.systemStatus}
           hardwareConnected={telemetry.hardwareConnected}
           serial={serial}
+          soundEnabled={soundEnabled}
+          onToggleSound={() => setSoundEnabled((prev) => !prev)}
           unackedCount={unackedCount}
           onOpenMenu={() => setMobileMenuOpen(true)}
           onOpenAlerts={() => handleNavigate('alerts')}
@@ -128,10 +140,12 @@ export function App() {
             <DashboardPage
               telemetry={telemetry}
               serial={serial}
+              savedIp={savedIp}
               chartPoints={chartPoints}
               latestAlerts={latestAlerts}
+              onConnectWifi={connectWifi}
               onConnectUsb={handleQuickConnectUsb}
-              onDisconnectUsb={handleQuickDisconnectUsb}
+              onDisconnectUsb={handleQuickDisconnect}
               onGoToSettings={() => handleNavigate(user ? 'settings' : 'login')}
               onGoToHistory={() => handleNavigate('history')}
               onGoToAlerts={() => handleNavigate('alerts')}
@@ -161,7 +175,9 @@ export function App() {
             <SettingsPage
               user={user}
               serial={serial}
+              savedIp={savedIp}
               webSerialSupported={webSerialSupported}
+              onConnectWifi={connectWifi}
               onConnectUsb={connectUsb}
               onDisconnectUsb={disconnectUsb}
               onSettingsChanged={refreshBootstrap}
@@ -170,7 +186,7 @@ export function App() {
         </main>
 
         <footer className="border-t border-slate-800/70 px-6 py-3 text-center text-[11px] text-slate-500">
-          AquaPulse SCADA · Smart Water Flow Monitoring &amp; Management System · Direct ESP32 Web Serial USB
+          AquaPulse SCADA · Smart Water Flow Monitoring &amp; Management System · ESP32 Wi-Fi IP &amp; Web Serial USB
         </footer>
       </div>
     </div>

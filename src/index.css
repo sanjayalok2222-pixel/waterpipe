@@ -87,12 +87,39 @@
     opacity: 1;
   }
   50% {
-    opacity: 0.82;
+    opacity: 0.72;
   }
 }
 
 .animate-warning-pulse {
-  animation: warningPulse 2.1s ease-in-out infinite;
+  animation: warningPulse 1.1s ease-in-out infinite;
+}
+
+/* Full-site blinking edge alarm frame when Motor 2 hits warning/critical */
+@keyframes siteWarningBlink {
+  0%, 100% {
+    box-shadow: inset 0 0 0 4px rgba(245, 158, 11, 0.85), inset 0 0 42px rgba(245, 158, 11, 0.25);
+  }
+  50% {
+    box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.12), inset 0 0 8px rgba(245, 158, 11, 0.02);
+  }
+}
+
+.site-warning-blink {
+  animation: siteWarningBlink 0.95s ease-in-out infinite;
+}
+
+@keyframes siteCriticalBlink {
+  0%, 100% {
+    box-shadow: inset 0 0 0 5px rgba(239, 68, 68, 0.95), inset 0 0 56px rgba(239, 68, 68, 0.38);
+  }
+  50% {
+    box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.15), inset 0 0 10px rgba(239, 68, 68, 0.04);
+  }
+}
+
+.site-critical-blink {
+  animation: siteCriticalBlink 0.55s ease-in-out infinite;
 }
 
 @keyframes fadeSlideIn {

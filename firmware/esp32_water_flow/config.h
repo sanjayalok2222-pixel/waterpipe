@@ -10,8 +10,21 @@
 #define DEVICE_ID           "ESP32-WATER-01"
 #define FIRMWARE_VERSION    "1.0.0"
 
-// USB Serial baud rate (must match backend SERIAL_BAUD_RATE)
+// USB Serial baud rate (must match web dashboard baud rate)
 #define SERIAL_BAUD_RATE    115200
+
+// -------------------------------------------------------------------------
+// Wi-Fi & HTTP IP Server Configuration (connect web dashboard via IP!)
+// Leave WIFI_SSID empty ("") to start standalone SoftAP hotspot mode:
+//   Hotspot SSID : AquaPulse-ESP32   |   Pass : 12345678   |   IP : 192.168.4.1
+// -------------------------------------------------------------------------
+#define WIFI_ENABLED        true
+#define WIFI_SSID           ""          // Your Wi-Fi router name (2.4 GHz)
+#define WIFI_PASSWORD       ""          // Your Wi-Fi password
+#define WIFI_CONNECT_TIMEOUT_MS 12000UL
+#define AP_SSID             "AquaPulse-ESP32"
+#define AP_PASSWORD         "12345678"
+#define HTTP_SERVER_PORT    80
 
 // Telemetry push interval (milliseconds)
 #define REPORT_INTERVAL_MS  1000
