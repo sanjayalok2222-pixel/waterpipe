@@ -187,6 +187,12 @@ void handleApiMute() {
   } else {
     buzzerMuted = !buzzerMuted;
   }
+  if (buzzerMuted) {
+    buzzTestUntilMs = 0;
+    buzzerOutputOn = false;
+    digitalWrite(BUZZER_PIN, LOW);
+    digitalWrite(STATUS_LED_PIN, LOW);
+  }
   httpServer.send(200, "application/json", buildTelemetryJson());
 }
 
@@ -194,10 +200,18 @@ void handleApiAlarm() {
   addCorsHeaders();
   if (httpServer.hasArg("active")) {
     String a = httpServer.arg("active");
-    remoteAlarmActive = (a == "1" || a == "true" || a == "ON" || a == "on");
-    if (!remoteAlarmActive) {
-      buzzerMuted = false;
+    bool turnOn = (a == "1" || a == "true" || a == "ON" || a == "on");
+    remoteAlarmActive = turnOn;
+    if (!turnOn) {
+      localAlarmActive = false;
+      localAlarmArmed = false;
+      remoteAlarmActive = false;
       criticalAlarm = false;
+      buzzerMuted = true;
+      buzzTestUntilMs = 0;
+      buzzerOutputOn = false;
+      digitalWrite(BUZZER_PIN, LOW);
+      digitalWrite(STATUS_LED_PIN, LOW);
     }
   }
   if (httpServer.hasArg("severity")) {
@@ -464,12 +478,30 @@ void handleIncomingCommand(const String& jsonLine) {
     sendAck("motor", state ? "ON" : "OFF");
   } else if (strcmp(cmd, "mute") == 0) {
     buzzerMuted = doc["state"] | false;
+    if (buzzerMuted) {
+      buzzTestUntilMs = 0;
+      buzzerOutputOn = false;
+      digitalWrite(BUZZER_PIN, LOW);
+      digitalWrite(STATUS_LED_PIN, LOW);
+    }
     sendAck("mute", buzzerMuted ? "MUTED" : "UNMUTED");
   } else if (strcmp(cmd, "alarm") == 0) {
-    remoteAlarmActive = doc["active"] | false;
-    if (!remoteAlarmActive) { buzzerMuted = false; criticalAlarm = false; }
-    if (doc.containsKey("severity") && strcmp(doc["severity"] | "", "CRITICAL") == 0) criticalAlarm = true;
-    sendAck("alarm", remoteAlarmActive ? "ON" : "OFF");
+    bool turnOn = doc["active"] | false;
+    remoteAlarmActive = turnOn;
+    if (!turnOn) {
+      localAlarmActive = false;
+      localAlarmArmed = false;
+      criticalAlarm = false;
+      buzzerMuted = true;
+      buzzTestUntilMs = 0;
+      buzzerOutputOn = false;
+      digitalWrite(BUZZER_PIN, LOW);
+      digitalWrite(STATUS_LED_PIN, LOW);
+    }
+    if (turnOn && doc.containsKey("severity") && strcmp(doc["severity"] | "", "CRITICAL") == 0) {
+      criticalAlarm = true;
+    }
+    sendAck("alarm", turnOn ? "ON" : "OFF");
   } else if (strcmp(cmd, "buzz_test") == 0) {
     unsigned long dur = doc["duration_ms"] | 1500UL;
     if (dur > 10000UL) dur = 10000UL;
@@ -496,6 +528,22 @@ void readSerialCommands() {
       serialRxBuffer.trim();
       if (serialRxBuffer.startsWith("{") && serialRxBuffer.endsWith("}")) {
         handleIncomingCommand(serialRxBuffer);
+      } else if (
+        serialRxBuffer.equalsIgnoreCase("STOP") ||
+        serialRxBuffer.equalsIgnoreCase("MUTE") ||
+        serialRxBuffer.equalsIgnoreCase("OFF") ||
+        serialRxBuffer.equalsIgnoreCase("ALARM_OFF")
+      ) {
+        localAlarmActive = false;
+        localAlarmArmed = false;
+        remoteAlarmActive = false;
+        criticalAlarm = false;
+        buzzerMuted = true;
+        buzzTestUntilMs = 0;
+        buzzerOutputOn = false;
+        digitalWrite(BUZZER_PIN, LOW);
+        digitalWrite(STATUS_LED_PIN, LOW);
+        sendAck("alarm", "OFF");
       }
       serialRxBuffer = "";
     } else if (serialRxBuffer.length() < 320) {

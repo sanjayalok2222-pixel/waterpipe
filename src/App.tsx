@@ -58,6 +58,7 @@ export function App() {
     connectWifi,
     connectUsb,
     disconnectUsb,
+    turnOffAlarm,
     resetEsp32Usb,
     dismissToast,
     refreshAlerts,
@@ -139,6 +140,7 @@ export function App() {
           <AlertBanner
             telemetry={telemetry}
             toastAlert={toastAlert}
+            onTurnOffAlarm={() => void turnOffAlarm()}
             onDismissToast={dismissToast}
             onOpenAlerts={() => handleNavigate('alerts')}
           />
@@ -153,6 +155,7 @@ export function App() {
               onConnectWifi={connectWifi}
               onConnectUsb={handleQuickConnectUsb}
               onResetEsp32={() => void resetEsp32Usb()}
+              onTurnOffAlarm={turnOffAlarm}
               onDisconnectUsb={handleQuickDisconnect}
               onGoToSettings={() => handleNavigate(user ? 'settings' : 'login')}
               onGoToControl={() => handleNavigate('control')}

@@ -1,15 +1,25 @@
-import { AlertTriangle, BellRing, OctagonAlert, Volume2, X } from 'lucide-react';
+import { AlertTriangle, BellOff, BellRing, OctagonAlert, Volume2, X } from 'lucide-react';
 import type { AlertRecord, LiveTelemetryState } from '../types';
 
 interface AlertBannerProps {
   telemetry: LiveTelemetryState;
   toastAlert: AlertRecord | null;
+  onTurnOffAlarm: () => void;
   onDismissToast: () => void;
   onOpenAlerts: () => void;
 }
 
-export function AlertBanner({ telemetry, toastAlert, onDismissToast, onOpenAlerts }: AlertBannerProps) {
-  const activeAlarm = telemetry.systemStatus === 'WARNING' || telemetry.systemStatus === 'CRITICAL';
+export function AlertBanner({
+  telemetry,
+  toastAlert,
+  onTurnOffAlarm,
+  onDismissToast,
+  onOpenAlerts,
+}: AlertBannerProps) {
+  const activeAlarm =
+    telemetry.systemStatus === 'WARNING' ||
+    telemetry.systemStatus === 'CRITICAL' ||
+    telemetry.buzzerActive;
 
   return (
     <>
@@ -17,8 +27,8 @@ export function AlertBanner({ telemetry, toastAlert, onDismissToast, onOpenAlert
         <div
           className={`mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
             telemetry.systemStatus === 'CRITICAL'
-              ? 'animate-alarm-pulse border-red-500/60 bg-red-950/50 text-red-100'
-              : 'animate-warning-pulse border-amber-500/60 bg-amber-950/40 text-amber-100'
+              ? 'animate-alarm-pulse border-red-500/70 bg-red-950/60 text-red-100'
+              : 'animate-warning-pulse border-amber-500/70 bg-amber-950/45 text-amber-100'
           }`}
         >
           <div className="flex items-center gap-3">
@@ -36,28 +46,36 @@ export function AlertBanner({ telemetry, toastAlert, onDismissToast, onOpenAlert
             <div>
               <div className="text-sm font-bold tracking-wide uppercase">
                 {telemetry.systemStatus === 'CRITICAL'
-                  ? 'Critical Alarm — Motor 2 Flow Severely Low'
-                  : 'Warning Alarm — Motor 2 Reached Low-Flow Threshold'}
+                  ? 'Critical Alarm — Motor 2 Flow Low'
+                  : 'Warning Alarm — Motor 2 Reached 60 L/min Threshold'}
               </div>
               <div className="text-xs opacity-90">
                 Measured Motor 2 flow:{' '}
                 <strong className="font-mono">{telemetry.m2FlowLpm?.toFixed(1) ?? '--'} L/min</strong> (threshold ≤{' '}
-                {telemetry.systemStatus === 'CRITICAL' ? telemetry.motor2CriticalLpm : telemetry.motor2WarningLpm}{' '}
-                L/min). Buzzer &amp; Fast2SMS alert pipeline triggered.
+                {telemetry.motor2WarningLpm} L/min). Click <strong>Turn Off Alarm</strong> to silence buzzer immediately.
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {telemetry.buzzerActive && (
               <span className="inline-flex items-center gap-1 rounded-lg border border-current/30 bg-black/25 px-2.5 py-1 text-[11px] font-semibold uppercase">
                 <Volume2 className="h-3.5 w-3.5" />
-                ESP32 Buzzer ON
+                Buzzer ON
               </span>
             )}
             <button
+              type="button"
+              onClick={onTurnOffAlarm}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-red-500 px-3.5 py-1.5 text-xs font-bold text-white shadow-lg shadow-red-950/60 transition hover:bg-red-400"
+            >
+              <BellOff className="h-3.5 w-3.5" />
+              Turn Off Alarm
+            </button>
+            <button
+              type="button"
               onClick={onOpenAlerts}
-              className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-white/20 transition"
+              className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold transition hover:bg-white/20"
             >
               View Alert Log
             </button>
@@ -79,12 +97,22 @@ export function AlertBanner({ telemetry, toastAlert, onDismissToast, onOpenAlert
                   {toastAlert.severity} Alert · {toastAlert.motor}
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-slate-200">{toastAlert.message}</p>
-                <p className="mt-1.5 text-[11px] text-slate-400">
-                  SMS status: <span className="font-mono text-slate-200">{toastAlert.sms_status}</span>
-                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onTurnOffAlarm}
+                    className="rounded bg-red-500 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-red-400"
+                  >
+                    Turn Off Alarm
+                  </button>
+                  <span className="text-[10px] text-slate-400">
+                    SMS: <span className="font-mono text-slate-200">{toastAlert.sms_status}</span>
+                  </span>
+                </div>
               </div>
             </div>
             <button
+              type="button"
               onClick={onDismissToast}
               className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
               aria-label="Dismiss notification"

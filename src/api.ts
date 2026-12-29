@@ -144,8 +144,9 @@ export const api = {
   setAlarmMute: async (muted: boolean): Promise<{ ok: boolean; message: string }> => {
     const wifiOk = await esp32WifiClient.sendMute(muted);
     const usbOk = !wifiOk && (await webSerialClient.sendCommand({ cmd: 'mute', state: muted }));
-    if (!wifiOk && !usbOk) {
-      throw new Error('ESP32 is offline. Connect via Wi-Fi IP Address or USB Serial first.');
+    const cloudOk = await pushMotorCommandToSupabase({ command: 'mute', stateValue: muted });
+    if (!wifiOk && !usbOk && !cloudOk) {
+      throw new Error('ESP32 is offline — web alarm muted locally.');
     }
     return {
       ok: true,
@@ -156,13 +157,29 @@ export const api = {
   setRemoteAlarm: async (active: boolean, severity: 'WARNING' | 'CRITICAL' | 'NORMAL' = 'WARNING'): Promise<{ ok: boolean; message: string }> => {
     const wifiOk = await esp32WifiClient.sendAlarm(active, severity);
     const usbOk = !wifiOk && (await webSerialClient.sendCommand({ cmd: 'alarm', active, severity }));
-    if (!wifiOk && !usbOk) {
-      throw new Error('ESP32 is offline. Connect via Wi-Fi IP Address or USB Serial first.');
+    const cloudOk = await pushMotorCommandToSupabase({
+      command: 'alarm',
+      stateValue: active,
+      payload: { severity },
+    });
+    if (!wifiOk && !usbOk && !cloudOk) {
+      throw new Error('ESP32 is offline — alarm updated on dashboard only.');
     }
     return {
       ok: true,
-      message: active ? `Remote ${severity} alarm sent to ESP32.` : 'Remote alarm cleared on ESP32.',
+      message: active ? `Remote ${severity} alarm sent to ESP32.` : 'Alarm turned OFF & ESP32 buzzer stopped.',
     };
+  },
+
+  turnOffAllAlarms: async (): Promise<{ ok: boolean; message: string }> => {
+    const wifiOk = (await esp32WifiClient.sendMute(true)) || (await esp32WifiClient.sendAlarm(false, 'NORMAL'));
+    const usbMute = !wifiOk && (await webSerialClient.sendCommand({ cmd: 'mute', state: true }));
+    const usbAlarm = !wifiOk && (await webSerialClient.sendCommand({ cmd: 'alarm', active: false, severity: 'NORMAL' }));
+    const cloudOk = await pushMotorCommandToSupabase({ command: 'alarm_off', stateValue: false });
+    if (wifiOk) return { ok: true, message: 'Alarm turned OFF on dashboard & ESP32 (Wi-Fi).' };
+    if (usbMute || usbAlarm) return { ok: true, message: 'Alarm turned OFF on dashboard & ESP32 (USB).' };
+    if (cloudOk) return { ok: true, message: 'Alarm turned OFF on dashboard & queued in Supabase.' };
+    return { ok: true, message: 'Dashboard alarm turned OFF & muted locally.' };
   },
 
   clearBrowserHistory: (): void => {

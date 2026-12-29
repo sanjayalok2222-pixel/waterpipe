@@ -43,10 +43,6 @@ export function AlertsPage({ user, onAlertAcknowledged, onGoToLogin }: AlertsPag
   }, [load]);
 
   const handleAck = async (id: number) => {
-    if (!user) {
-      onGoToLogin();
-      return;
-    }
     setAckingId(id);
     try {
       await api.acknowledgeAlert(id);

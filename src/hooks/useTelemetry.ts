@@ -609,6 +609,47 @@ export function useTelemetry() {
     setTelemetry(buildOfflineTelemetry());
   }, []);
 
+  const turnOffAlarm = useCallback(async (): Promise<string> => {
+    // Disarm & reset web alarm immediately so blinking + beep stop right now!
+    alarmArmedRef.current = false;
+    alarmStateRef.current = 'NORMAL';
+    setToastAlert(null);
+    setTelemetry((prev) => ({
+      ...prev,
+      systemStatus: prev.hardwareConnected ? 'NORMAL' : 'OFFLINE',
+      buzzerActive: false,
+      alarmMuted: true,
+    }));
+
+    const wifiOk = (await esp32WifiClient.sendAlarm(false, 'NORMAL')) || (await esp32WifiClient.sendMute(true));
+    const usbOk =
+      !wifiOk &&
+      ((await webSerialClient.sendCommand({ cmd: 'alarm', active: false, severity: 'NORMAL' })) ||
+        (await webSerialClient.sendCommand({ cmd: 'mute', state: true })));
+
+    // Also silence active alerts in local log so notification badge clears
+    const res = getAlerts(undefined, 100);
+    if (res.unacknowledgedCount > 0) {
+      for (const a of res.alerts) {
+        if (!a.acknowledged && (a.severity === 'WARNING' || a.severity === 'CRITICAL')) {
+          a.acknowledged = 1;
+          a.acknowledged_by = 'dashboard';
+          a.acknowledged_at = new Date().toISOString();
+        }
+      }
+      try {
+        window.localStorage.setItem('aquapulse_alerts_v1', JSON.stringify(res.alerts));
+      } catch {
+        // ignore
+      }
+      refreshAlerts();
+    }
+
+    if (wifiOk) return 'Alarm OFF — ESP32 buzzer silenced over Wi-Fi IP.';
+    if (usbOk) return 'Alarm OFF — ESP32 buzzer silenced over USB Serial.';
+    return 'Dashboard alarm turned OFF & silenced.';
+  }, [refreshAlerts]);
+
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -629,6 +670,7 @@ export function useTelemetry() {
     connectWifi,
     connectUsb,
     disconnectUsb: disconnectAll,
+    turnOffAlarm,
     resetEsp32Usb: () => webSerialClient.pulseReset(),
     dismissToast: () => setToastAlert(null),
     refreshAlerts,
