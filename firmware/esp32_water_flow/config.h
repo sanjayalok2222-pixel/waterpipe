@@ -52,6 +52,7 @@
 #define FLOW_PIN                25  // Primary water flow sensor signal (interrupt)
 #define FLOW_SENSOR_M1_PIN      FLOW_PIN
 #define FLOW_SENSOR_M2_PIN      27  // Optional secondary flow sensor (Motor 2)
+#define MOTOR2_MIRROR_M1        true // true = mirror real M1 reading to M2 while M2 sensor is unplugged
 #define BUZZER_PIN              26  // Active buzzer output (+ pin)
 #define VIB_PIN                 32  // Vibration sensor digital input
 #define MOTOR1_RELAY_PIN        18  // Optional Motor 1 pump relay output (no pin conflict)

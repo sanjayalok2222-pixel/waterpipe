@@ -304,8 +304,11 @@ export function useTelemetry() {
       const s = getInternalSettings();
 
       const m1Flow = Math.max(0, Number(packet.m1_flow));
-      const m2Flow = Math.max(0, Number(packet.m2_flow));
-      const totalFlow = Number((m1Flow + m2Flow).toFixed(2));
+      // Mirror real Motor 1 flow reading to Motor 2 when M2 sensor is not connected
+      const m2Flow = packet.single_sensor ? m1Flow : Math.max(0, Number(packet.m2_flow));
+      const totalFlow = packet.single_sensor
+        ? Number(m1Flow.toFixed(2))
+        : Number((m1Flow + m2Flow).toFixed(2));
       const deviceId = (packet.device || 'ESP32-WATER-01').slice(0, 64);
 
       let deltaM1 = 0;
@@ -317,11 +320,9 @@ export function useTelemetry() {
       if (hasWaterTot && packet.single_sensor) {
         if (lastM1TotalRef.current !== null && packet.water_total! >= lastM1TotalRef.current) {
           deltaM1 = packet.water_total! - lastM1TotalRef.current;
-        } else if (lastSampleMsRef.current === 0 && packet.water_total! > 0) {
-          // Record initial real ESP32 WATER total into current hour if fresh session
-          deltaM1 = 0;
         }
-        deltaM2 = 0;
+        // Mirror real consumption delta to Motor 2 while running single M1 sensor
+        deltaM2 = deltaM1;
       } else if (lastSampleMsRef.current > 0) {
         const dtSec = Math.max(0, Math.min(30, (nowMs - lastSampleMsRef.current) / 1000));
         deltaM1 =
@@ -426,7 +427,7 @@ export function useTelemetry() {
           ? Number(packet.m1_total!.toFixed(2))
           : summary.overall.m1_litres;
       const m2TotalDisplay = packet.single_sensor
-        ? 0
+        ? m1TotalDisplay
         : hasM2Tot
           ? Number(packet.m2_total!.toFixed(2))
           : summary.overall.m2_litres;

@@ -57,6 +57,13 @@ float m2TotalLitres = 0.0f;
 
 float m1FlowLpm = 0.0f;
 float m2FlowLpm = 0.0f;
+float flowGPM   = 0.0f;
+
+// Vibration sensor state (GPIO 32)
+int lastVibState = HIGH;
+unsigned long lastVibEdgeMs = 0;
+unsigned long vibrationEvents = 0;
+bool vibrationAlert = false;
 
 // Pump relay states (default ON on boot so flow runs immediately when powered)
 bool m1RelayOn = true;
@@ -97,22 +104,26 @@ void applyRelays() {
 }
 
 String buildTelemetryJson() {
-  StaticJsonDocument<448> doc;
+  StaticJsonDocument<512> doc;
   doc["device"]       = DEVICE_ID;
   doc["fw"]           = FIRMWARE_VERSION;
   doc["ip"]           = deviceIpStr;
   doc["wifi"]         = wifiConnected ? "STA" : (apModeActive ? "AP" : "OFF");
   doc["m1_flow"]      = serialized(String(m1FlowLpm, 2));
   doc["m2_flow"]      = serialized(String(m2FlowLpm, 2));
+  doc["m2_mirrored"]  = MOTOR2_MIRROR_M1;
+  doc["gpm"]          = serialized(String(flowGPM, 2));
   doc["m1_total"]     = serialized(String(m1TotalLitres, 3));
   doc["m2_total"]     = serialized(String(m2TotalLitres, 3));
+  doc["water_total"]  = serialized(String(m1TotalLitres, 3));
+  doc["vib_events"]   = vibrationEvents;
   doc["m1_pulses"]    = m1TotalPulses;
   doc["m2_pulses"]    = m2TotalPulses;
   doc["m1_relay"]     = m1RelayOn;
   doc["m2_relay"]     = m2RelayOn;
-  doc["alarm"]        = (localAlarmActive || remoteAlarmActive);
+  doc["alarm"]        = (localAlarmActive || remoteAlarmActive || vibrationAlert);
   doc["alarm_muted"]  = buzzerMuted;
-  doc["severity"]     = (localAlarmActive || remoteAlarmActive) ? (criticalAlarm ? "CRITICAL" : "WARNING") : "NORMAL";
+  doc["severity"]     = (localAlarmActive || remoteAlarmActive) ? (criticalAlarm ? "CRITICAL" : "WARNING") : (vibrationAlert ? "WARNING" : "NORMAL");
   doc["buzzer"]       = buzzerOutputOn;
   doc["uptime"]       = millis() / 1000UL;
 
@@ -310,7 +321,7 @@ void initPhysicalDisplay() {
 
 void renderDisplay() {
   if (!displayReady) return;
-  bool anyAlarm = localAlarmActive || remoteAlarmActive;
+  bool anyAlarm = localAlarmActive || remoteAlarmActive || vibrationAlert;
 
 #if DISPLAY_TYPE == DISPLAY_OLED_SSD1306
   display.clearDisplay();
@@ -338,11 +349,11 @@ void renderDisplay() {
     display.setCursor(0, 15);
     display.print("M1:"); display.print(m1FlowLpm, 1); display.print(m1RelayOn ? "L [ON]" : "L [OFF]");
     display.setCursor(0, 27);
-    display.print("M2:"); display.print(m2FlowLpm, 1); display.print(m2RelayOn ? "L [ON]" : "L [OFF]");
+    display.print(MOTOR2_MIRROR_M1 ? "M2(M1):" : "M2:"); display.print(m2FlowLpm, 1); display.print(m2RelayOn ? "L" : "X");
     display.setCursor(0, 40);
-    display.print("TOT: "); display.print(m1TotalLitres + m2TotalLitres, 1); display.println(" L");
+    display.print("TOT: "); display.print(MOTOR2_MIRROR_M1 ? m1TotalLitres : (m1TotalLitres + m2TotalLitres), 2); display.println(" L");
     display.setCursor(0, 54);
-    display.print("IP:"); display.print(deviceIpStr);
+    display.print(vibrationAlert ? "VIB INCREASE!" : String("IP:") + deviceIpStr);
   }
   display.display();
 #elif DISPLAY_TYPE == DISPLAY_LCD_16X2
@@ -373,7 +384,7 @@ void renderDisplay() {
 
 void updateBuzzer() {
   unsigned long now = millis();
-  bool anyAlarm = localAlarmActive || remoteAlarmActive;
+  bool anyAlarm = localAlarmActive || remoteAlarmActive || vibrationAlert;
 
   if (now < buzzTestUntilMs) {
     digitalWrite(BUZZER_PIN, HIGH);
@@ -494,9 +505,14 @@ void setup() {
   applyRelays();
 
   pinMode(FLOW_SENSOR_M1_PIN, INPUT_PULLUP);
-  pinMode(FLOW_SENSOR_M2_PIN, INPUT_PULLUP);
+  pinMode(VIB_PIN, INPUT_PULLUP);
+  lastVibState = digitalRead(VIB_PIN);
   attachInterrupt(digitalPinToInterrupt(FLOW_SENSOR_M1_PIN), onMotor1Pulse, FALLING);
+
+#if !MOTOR2_MIRROR_M1
+  pinMode(FLOW_SENSOR_M2_PIN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(FLOW_SENSOR_M2_PIN), onMotor2Pulse, FALLING);
+#endif
 
   initWifiAndServer();
   initPhysicalDisplay();
@@ -521,6 +537,17 @@ void loop() {
   updateBuzzer();
 
   unsigned long now = millis();
+
+  // Vibration sensor edge detection (GPIO 32)
+  int currentVibState = digitalRead(VIB_PIN);
+  if (currentVibState != lastVibState) {
+    if (now - lastVibEdgeMs >= VIB_DEBOUNCE_MS) {
+      vibrationEvents++;
+      lastVibEdgeMs = now;
+      lastVibState = currentVibState;
+    }
+  }
+
   unsigned long elapsedMs = now - lastReportMs;
 
   if (elapsedMs >= REPORT_INTERVAL_MS) {
@@ -533,21 +560,31 @@ void loop() {
     m2PulseCount = 0;
     interrupts();
 
-    m1TotalPulses += p1;
-    m2TotalPulses += p2;
-
     float elapsedSec = elapsedMs / 1000.0f;
     float m1Freq = p1 / elapsedSec;
-    float m2Freq = p2 / elapsedSec;
-
     m1FlowLpm = (M1_CALIBRATION_FACTOR > 0.0f) ? (m1Freq / M1_CALIBRATION_FACTOR) : 0.0f;
-    m2FlowLpm = (M2_CALIBRATION_FACTOR > 0.0f) ? (m2Freq / M2_CALIBRATION_FACTOR) : 0.0f;
-
+    flowGPM   = m1FlowLpm / 3.78541f;
+    m1TotalPulses += p1;
     m1TotalLitres += (m1FlowLpm * elapsedSec) / 60.0f;
+
+#if MOTOR2_MIRROR_M1
+    // Mirror real Motor 1 readings to Motor 2 while Motor 2 sensor is not connected
+    m2FlowLpm     = m1FlowLpm;
+    m2TotalPulses = m1TotalPulses;
+    m2TotalLitres = m1TotalLitres;
+#else
+    float m2Freq  = p2 / elapsedSec;
+    m2FlowLpm     = (M2_CALIBRATION_FACTOR > 0.0f) ? (m2Freq / M2_CALIBRATION_FACTOR) : 0.0f;
+    m2TotalPulses += p2;
     m2TotalLitres += (m2FlowLpm * elapsedSec) / 60.0f;
+#endif
+
+    vibrationAlert = (vibrationEvents >= VIB_WARNING_EVENTS);
 
     evaluateLocalAlarm();
     renderDisplay();
     Serial.println(buildTelemetryJson());
+
+    vibrationEvents = 0;
   }
 }
