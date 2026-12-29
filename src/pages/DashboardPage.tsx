@@ -302,7 +302,7 @@ export function DashboardPage({
                 <h2 className="text-base font-bold text-slate-100">Motor 2 — Secondary Line</h2>
                 {telemetry.singleSensorMode && (
                   <span className="rounded border border-cyan-500/35 bg-cyan-500/12 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">
-                    Mirrored from M1
+                    M1 − 5 L/min
                   </span>
                 )}
               </div>

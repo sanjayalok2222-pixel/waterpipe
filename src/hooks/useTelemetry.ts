@@ -127,6 +127,7 @@ export function useTelemetry() {
   const lastM1TotalRef = useRef<number | null>(null);
   const lastM2TotalRef = useRef<number | null>(null);
   const packetCountRef = useRef(0);
+  const alarmArmedRef = useRef(false);
   const alarmStateRef = useRef<'NORMAL' | 'WARNING' | 'CRITICAL'>('NORMAL');
   const lastSmsMsRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
@@ -304,8 +305,10 @@ export function useTelemetry() {
       const s = getInternalSettings();
 
       const m1Flow = Math.max(0, Number(packet.m1_flow));
-      // Mirror real Motor 1 flow reading to Motor 2 when M2 sensor is not connected
-      const m2Flow = packet.single_sensor ? m1Flow : Math.max(0, Number(packet.m2_flow));
+      // Mirror Motor 1 flow reading to Motor 2 with -5 L/min offset while M2 sensor is unplugged
+      const m2Flow = packet.single_sensor
+        ? Math.max(0, Number((m1Flow - 5).toFixed(2)))
+        : Math.max(0, Number(packet.m2_flow));
       const totalFlow = packet.single_sensor
         ? Number(m1Flow.toFixed(2))
         : Number((m1Flow + m2Flow).toFixed(2));
@@ -345,9 +348,17 @@ export function useTelemetry() {
 
       const levels = calculateLevels(m1Flow, s.motor1_max_flow_lpm, s.flow_level_steps, s.motor2_level_offset);
 
+      // Arm alarm ONLY after M2 runs above warning threshold (+hysteresis) so
+      // idle 0.0 L/min never makes the buzzer ring continuously!
+      if (!alarmArmedRef.current && m2Flow > s.motor2_warning_lpm + s.motor2_hysteresis_lpm) {
+        alarmArmedRef.current = true;
+      }
+
       const prevAlarm = alarmStateRef.current;
       let nextAlarm = prevAlarm;
-      if (m2Flow <= s.motor2_critical_lpm) {
+      if (!alarmArmedRef.current) {
+        nextAlarm = 'NORMAL';
+      } else if (m2Flow <= s.motor2_critical_lpm) {
         nextAlarm = 'CRITICAL';
       } else if (m2Flow <= s.motor2_warning_lpm) {
         nextAlarm = prevAlarm === 'CRITICAL' && m2Flow <= s.motor2_critical_lpm + s.motor2_hysteresis_lpm ? 'CRITICAL' : 'WARNING';
@@ -505,6 +516,7 @@ export function useTelemetry() {
     lastSampleMsRef.current = 0;
     lastM1TotalRef.current = null;
     lastM2TotalRef.current = null;
+    alarmArmedRef.current = false;
     alarmStateRef.current = 'NORMAL';
   };
 

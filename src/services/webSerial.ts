@@ -170,7 +170,7 @@ export function parseEsp32Line(rawLine: string): Esp32Packet | null {
         device: typeof obj.device === 'string' ? obj.device : 'ESP32-WATER-01',
         fw: typeof obj.fw === 'string' ? obj.fw : undefined,
         m1_flow: Math.max(0, m1),
-        m2_flow: Math.max(0, obj.m2_mirrored === true ? m1 : m2),
+        m2_flow: Math.max(0, obj.m2_mirrored === true ? Math.max(0, m1 - 5) : m2),
         m1_total: m1Total !== undefined ? Math.max(0, m1Total) : undefined,
         m2_total: obj.m2_mirrored === true ? (m1Total !== undefined ? Math.max(0, m1Total) : undefined) : (m2Total !== undefined ? Math.max(0, m2Total) : undefined),
         gpm: toFiniteNumber(obj.gpm) ?? undefined,

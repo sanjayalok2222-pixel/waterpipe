@@ -52,7 +52,8 @@
 #define FLOW_PIN                25  // Primary water flow sensor signal (interrupt)
 #define FLOW_SENSOR_M1_PIN      FLOW_PIN
 #define FLOW_SENSOR_M2_PIN      27  // Optional secondary flow sensor (Motor 2)
-#define MOTOR2_MIRROR_M1        true // true = mirror real M1 reading to M2 while M2 sensor is unplugged
+#define MOTOR2_MIRROR_M1        true  // true = mirror M1 reading to M2 while M2 sensor is unplugged
+#define MOTOR2_FLOW_OFFSET_LPM  5.0f  // Motor 2 mirrored flow = max(0, M1 - 5.0) L/min
 #define BUZZER_PIN              26  // Active buzzer output (+ pin)
 #define VIB_PIN                 32  // Vibration sensor digital input
 #define MOTOR1_RELAY_PIN        18  // Optional Motor 1 pump relay output (no pin conflict)
@@ -80,10 +81,15 @@
 // -------------------------------------------------------------------------
 #define DEFAULT_M1_MAX_LPM        150.0f
 #define DEFAULT_M2_MAX_LPM        150.0f
-#define DEFAULT_M2_WARNING_LPM    60.0f   // Triggers buzzer + OLED WARNING + Web + Fast2SMS
+#define DEFAULT_M2_WARNING_LPM    60.0f   // Buzzer rings when Motor 2 drops to <= 60 L/min after running above 60
 #define DEFAULT_M2_CRITICAL_LPM   60.0f
 #define DEFAULT_M2_HYSTERESIS_LPM 3.0f
 
-#define ARM_ALARM_IMMEDIATELY     true
+// false = keep buzzer SILENT at boot/idle (0 L/min). Arms automatically once
+// M2 rises above 63 L/min, then rings the buzzer ONLY when M2 hits <= 60 L/min!
+#define ARM_ALARM_IMMEDIATELY     false
+
+// true = buzzer rings strictly for Motor 2 hitting <= 60 L/min (not floating vib pin)
+#define BUZZER_ONLY_ON_M2_60      true
 
 #endif // WATER_FLOW_CONFIG_H

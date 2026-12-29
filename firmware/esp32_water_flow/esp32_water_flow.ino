@@ -321,7 +321,10 @@ void initPhysicalDisplay() {
 
 void renderDisplay() {
   if (!displayReady) return;
-  bool anyAlarm = localAlarmActive || remoteAlarmActive || vibrationAlert;
+  bool anyAlarm = localAlarmActive || remoteAlarmActive;
+#if !BUZZER_ONLY_ON_M2_60
+  anyAlarm = anyAlarm || vibrationAlert;
+#endif
 
 #if DISPLAY_TYPE == DISPLAY_OLED_SSD1306
   display.clearDisplay();
@@ -384,7 +387,10 @@ void renderDisplay() {
 
 void updateBuzzer() {
   unsigned long now = millis();
-  bool anyAlarm = localAlarmActive || remoteAlarmActive || vibrationAlert;
+  bool anyAlarm = localAlarmActive || remoteAlarmActive;
+#if !BUZZER_ONLY_ON_M2_60
+  anyAlarm = anyAlarm || vibrationAlert;
+#endif
 
   if (now < buzzTestUntilMs) {
     digitalWrite(BUZZER_PIN, HIGH);
@@ -409,10 +415,16 @@ void updateBuzzer() {
 }
 
 void evaluateLocalAlarm() {
-  if (!localAlarmArmed && m2FlowLpm > m2WarnLpm + m2HystLpm) {
-    localAlarmArmed = true;
+  // Stay SILENT at idle (0 L/min). Arm automatically once M2 flows above threshold + hysteresis.
+  if (!localAlarmArmed) {
+    if (m2FlowLpm > m2WarnLpm + m2HystLpm) {
+      localAlarmArmed = true;
+    } else {
+      localAlarmActive = false;
+      criticalAlarm = false;
+      return;
+    }
   }
-  if (!localAlarmArmed) return;
 
   if (m2FlowLpm <= m2CritLpm) {
     localAlarmActive = true;
@@ -568,8 +580,8 @@ void loop() {
     m1TotalLitres += (m1FlowLpm * elapsedSec) / 60.0f;
 
 #if MOTOR2_MIRROR_M1
-    // Mirror real Motor 1 readings to Motor 2 while Motor 2 sensor is not connected
-    m2FlowLpm     = m1FlowLpm;
+    // Mirror Motor 1 reading to Motor 2 with -5 L/min offset (clamped >= 0)
+    m2FlowLpm     = (m1FlowLpm > MOTOR2_FLOW_OFFSET_LPM) ? (m1FlowLpm - MOTOR2_FLOW_OFFSET_LPM) : 0.0f;
     m2TotalPulses = m1TotalPulses;
     m2TotalLitres = m1TotalLitres;
 #else
