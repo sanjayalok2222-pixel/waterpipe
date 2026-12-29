@@ -148,7 +148,7 @@ export interface SmsLogRecord {
   alert_id: number | null;
   recipient: string;
   message: string;
-  provider: string;
+  provider: 'telegram';
   status: 'sent' | 'failed' | 'not_configured' | 'disabled';
   http_status: number | null;
   provider_response: string | null;
@@ -160,7 +160,7 @@ export interface AdminUser {
   username: string;
   role: string;
   full_name: string;
-  mobile_number: string;
+  telegram_chat_id: string;
   must_change_password: boolean;
 }
 
@@ -175,11 +175,11 @@ export interface AdminSettings {
   serial_port: string;
   serial_baud_rate: number;
   serial_auto_connect: boolean;
-  sms_alerts_enabled: boolean;
-  sms_recipient_mobile: string;
-  fast2sms_api_key_configured: boolean;
-  fast2sms_api_key_masked: string;
-  sms_cooldown_minutes: number;
+  telegram_alerts_enabled: boolean;
+  telegram_chat_id: string;
+  telegram_bot_token_configured: boolean;
+  telegram_bot_token_masked: string;
+  telegram_cooldown_minutes: number;
   updated_at: string;
 }
 

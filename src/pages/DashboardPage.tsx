@@ -66,14 +66,8 @@ export function DashboardPage({
       .catch((err) => setActionMsg({ ok: false, text: err instanceof Error ? err.message : 'Action failed' }))
       .finally(() => setBusyBtn(false));
   };
-  const m2Status =
-    !telemetry.hardwareConnected
-      ? 'OFFLINE'
-      : telemetry.m2FlowLpm !== null && telemetry.m2FlowLpm <= telemetry.motor2CriticalLpm
-        ? 'CRITICAL'
-        : telemetry.m2FlowLpm !== null && telemetry.m2FlowLpm <= telemetry.motor2WarningLpm
-          ? 'WARNING'
-          : 'NORMAL';
+  // Strictly follow the dynamic alarm state (never force CRITICAL at idle 0.0 L/min)
+  const m2Status = !telemetry.hardwareConnected ? 'OFFLINE' : telemetry.systemStatus;
 
   const m1Status = telemetry.hardwareConnected ? 'NORMAL' : 'OFFLINE';
 

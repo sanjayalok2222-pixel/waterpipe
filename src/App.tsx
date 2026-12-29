@@ -27,11 +27,11 @@ const PAGE_META: Record<PageRoute, { title: string; subtitle: string }> = {
   },
   alerts: {
     title: 'Warning & Alarm Console',
-    subtitle: 'Motor 2 low-flow alarm history, buzzer events & Fast2SMS delivery logs',
+    subtitle: 'Motor 2 low-flow alarm history, buzzer events & Telegram delivery logs',
   },
   settings: {
     title: 'Administrator System Settings',
-    subtitle: 'Configure ESP32 IP Address, USB Web Serial, Fast2SMS & motor thresholds',
+    subtitle: 'Configure ESP32 IP Address, USB Web Serial, Telegram Alerts & motor thresholds',
   },
   login: {
     title: 'Administrator Access',

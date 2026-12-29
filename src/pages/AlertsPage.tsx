@@ -100,7 +100,7 @@ export function AlertsPage({ user, onAlertAcknowledged, onGoToLogin }: AlertsPag
                 <th className="px-4 py-3 text-right">Measured</th>
                 <th className="px-4 py-3">Details</th>
                 <th className="px-4 py-3">Buzzer</th>
-                <th className="px-4 py-3">SMS</th>
+                <th className="px-4 py-3">Telegram</th>
                 <th className="px-4 py-3 text-right">Action</th>
               </tr>
             </thead>
@@ -189,15 +189,15 @@ export function AlertsPage({ user, onAlertAcknowledged, onGoToLogin }: AlertsPag
         </div>
       </div>
 
-      {/* Fast2SMS Delivery Log (Admin Only) */}
+      {/* Telegram Delivery Log (Admin Only) */}
       <div className="panel-card overflow-hidden rounded-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2">
             <MessageSquareWarning className="h-4 w-4 text-cyan-400" />
             <div>
-              <h3 className="text-sm font-semibold text-slate-100">Fast2SMS Delivery Audit Log</h3>
+              <h3 className="text-sm font-semibold text-slate-100">Telegram Delivery Audit Log</h3>
               <p className="text-xs text-slate-400">
-                Real HTTP delivery confirmations from Fast2SMS BulkV2 API.
+                Real delivery confirmations from Telegram Bot API.
               </p>
             </div>
           </div>
@@ -217,7 +217,7 @@ export function AlertsPage({ user, onAlertAcknowledged, onGoToLogin }: AlertsPag
               <thead className="bg-[#09101c] text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
                 <tr>
                   <th className="px-5 py-3">Time</th>
-                  <th className="px-4 py-3">Recipient</th>
+                  <th className="px-4 py-3">Chat ID</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Message</th>
                   <th className="px-4 py-3">Provider Response</th>
@@ -227,7 +227,7 @@ export function AlertsPage({ user, onAlertAcknowledged, onGoToLogin }: AlertsPag
                 {smsLogs.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-5 py-8 text-center text-slate-500">
-                      No Fast2SMS delivery attempts yet.
+                      No Telegram delivery attempts yet.
                     </td>
                   </tr>
                 ) : (

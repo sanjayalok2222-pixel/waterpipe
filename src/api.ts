@@ -1,7 +1,7 @@
 import {
   acknowledgeAlert as storeAckAlert,
   changeAdminPassword,
-  dispatchSmsAlert,
+  dispatchTelegramAlert,
   exportHourlyCsv,
   getAlerts as storeGetAlerts,
   getDailyRecords,
@@ -212,10 +212,10 @@ export const api = {
     return { ok: true, message: 'Reset command sent to ESP32 totalizer.' };
   },
 
-  sendTestSms: async (mobile?: string) =>
-    dispatchSmsAlert({
-      message: `[WaterFlow Monitor] Test SMS alert at ${new Date().toLocaleTimeString('en-IN', { hour12: true })}.`,
-      recipientOverride: mobile,
+  sendTestTelegram: async (chatId?: string) =>
+    dispatchTelegramAlert({
+      message: `💧 <b>AquaPulse SCADA — Test Alert</b>\nTelegram alerts are connected and working!\nTime: ${new Date().toLocaleTimeString('en-IN', { hour12: true })}`,
+      chatIdOverride: chatId,
       forceSend: true,
     }),
 };

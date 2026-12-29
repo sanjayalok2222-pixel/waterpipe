@@ -106,7 +106,7 @@ export function AlertBanner({
                     Turn Off Alarm
                   </button>
                   <span className="text-[10px] text-slate-400">
-                    SMS: <span className="font-mono text-slate-200">{toastAlert.sms_status}</span>
+                    Telegram: <span className="font-mono text-slate-200">{toastAlert.sms_status}</span>
                   </span>
                 </div>
               </div>

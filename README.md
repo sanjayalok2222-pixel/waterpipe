@@ -1,6 +1,6 @@
 # AquaPulse SCADA — Smart Water Flow Monitoring & Management System
 
-A standalone, Vercel-ready **React + TypeScript + Tailwind v4** industrial IoT dashboard with direct **ESP32 USB Web Serial integration** (Chrome / Edge), live dual-motor monitoring, permanent browser-persisted **hourly consumption history**, **buzzer warning alarm**, **Fast2SMS** settings, and **ESP32 firmware + wiring guide**.
+A standalone, Vercel-ready **React + TypeScript + Tailwind v4** industrial IoT dashboard with direct **ESP32 USB Web Serial & Wi-Fi IP integration**, live dual-motor monitoring, permanent browser/Supabase **hourly consumption history**, **buzzer warning alarm**, **Telegram Bot alerts**, and **ESP32 firmware + wiring guide**.
 
 > **Zero Dummy Data Policy:** The dashboard never generates fake or simulated sensor values. Connect your ESP32 over USB and click **Connect ESP32 (USB)** in Chrome or Edge to stream real readings straight from your microcontroller.
 

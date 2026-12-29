@@ -9,7 +9,7 @@ import {
   appendAlert,
   appendSample,
   calculateLevels,
-  dispatchSmsAlert,
+  dispatchTelegramAlert,
   getAlerts,
   getCurrentHourTotals,
   getHistorySummary,
@@ -393,11 +393,11 @@ export function useTelemetry() {
           showToast(created);
           refreshAlerts();
 
-          const cooldownMs = s.sms_cooldown_minutes * 60 * 1000;
+          const cooldownMs = s.telegram_cooldown_minutes * 60 * 1000;
           if (nowMs - lastSmsMsRef.current >= cooldownMs || nextAlarm === 'CRITICAL') {
             lastSmsMsRef.current = nowMs;
-            void dispatchSmsAlert({
-              message: `[WaterFlow ${nextAlarm}] Motor 2 at ${m2Flow.toFixed(1)} L/min (limit ${threshold} L/min). Buzzer ON.`,
+            void dispatchTelegramAlert({
+              message: `⚠️ <b>WaterFlow ${nextAlarm}</b>\nMotor 2 reached <b>${m2Flow.toFixed(1)} L/min</b> (limit ≤ ${threshold} L/min).\nBuzzer: ON\nTime: ${new Date().toLocaleTimeString('en-IN', { hour12: true })}`,
               alertId: created.id,
             }).then(() => refreshAlerts());
           }

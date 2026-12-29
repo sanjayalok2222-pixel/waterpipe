@@ -36,7 +36,7 @@ export function AdminLoginPage({ onSuccess }: AdminLoginPageProps) {
           </div>
           <h2 className="text-xl font-bold text-slate-100">Administrator Sign In</h2>
           <p className="mt-1 text-xs text-slate-400">
-            Secure access to ESP32 USB settings, Motor thresholds, and Fast2SMS mobile alerts.
+            Secure access to ESP32 USB/Wi-Fi settings, Motor thresholds, and Telegram alerts.
           </p>
         </div>
 

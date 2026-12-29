@@ -81,7 +81,8 @@
 // -------------------------------------------------------------------------
 #define DEFAULT_M1_MAX_LPM        150.0f
 #define DEFAULT_M2_MAX_LPM        150.0f
-#define DEFAULT_M2_WARNING_LPM    60.0f   // Buzzer rings when Motor 2 drops to <= 60 L/min after running above 60
+// Triggers buzzer + OLED WARNING + Web + Telegram alert when M2 drops to <= 60 L/min
+#define DEFAULT_M2_WARNING_LPM    60.0f
 #define DEFAULT_M2_CRITICAL_LPM   60.0f
 #define DEFAULT_M2_HYSTERESIS_LPM 3.0f
 

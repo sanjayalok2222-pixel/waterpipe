@@ -49,11 +49,11 @@ export function Sidebar({
     { id: 'dashboard', label: 'Live Dashboard', subtitle: 'Motors & Gauges', icon: Activity },
     { id: 'control', label: 'Control Panel', subtitle: 'Relays · Buzzer · ESP32', icon: Sliders },
     { id: 'history', label: 'Water Consumption History', subtitle: 'Hourly · Daily · Total', icon: Clock3 },
-    { id: 'alerts', label: 'Warning & Alarms', subtitle: 'Events & SMS Log', icon: Bell, badge: unackedCount },
+    { id: 'alerts', label: 'Warning & Alarms', subtitle: 'Events & Telegram Log', icon: Bell, badge: unackedCount },
     {
       id: user ? 'settings' : 'login',
       label: user ? 'Admin Settings' : 'Admin Login',
-      subtitle: user ? 'SMS · ESP32 · Thresholds' : 'Secure Access',
+      subtitle: user ? 'Telegram · ESP32 · Limits' : 'Secure Access',
       icon: user ? Settings : Lock,
     },
   ];

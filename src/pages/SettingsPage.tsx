@@ -52,10 +52,10 @@ export function SettingsPage({
   const [m2Crit, setM2Crit] = useState('60');
   const [levelSteps, setLevelSteps] = useState('30');
   const [levelOffset, setLevelOffset] = useState('5');
-  const [smsEnabled, setSmsEnabled] = useState(false);
-  const [mobile, setMobile] = useState('');
-  const [fast2SmsKey, setFast2SmsKey] = useState('');
-  const [cooldownMin, setCooldownMin] = useState('10');
+  const [tgEnabled, setTgEnabled] = useState(false);
+  const [chatId, setChatId] = useState('');
+  const [tgBotToken, setTgBotToken] = useState('');
+  const [cooldownMin, setCooldownMin] = useState('5');
 
   // Supabase backend API key state
   const initSb = getSupabaseConfig();
@@ -79,9 +79,9 @@ export function SettingsPage({
       setM2Crit(String(sRes.settings.motor2_critical_lpm));
       setLevelSteps(String(sRes.settings.flow_level_steps));
       setLevelOffset(String(sRes.settings.motor2_level_offset));
-      setSmsEnabled(sRes.settings.sms_alerts_enabled);
-      setMobile(sRes.settings.sms_recipient_mobile);
-      setCooldownMin(String(sRes.settings.sms_cooldown_minutes));
+      setTgEnabled(sRes.settings.telegram_alerts_enabled);
+      setChatId(sRes.settings.telegram_chat_id);
+      setCooldownMin(String(sRes.settings.telegram_cooldown_minutes));
       setBaudRate(sRes.settings.serial_baud_rate);
     } catch (err) {
       setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to load settings' });
@@ -105,15 +105,15 @@ export function SettingsPage({
         flow_level_steps: Number(levelSteps),
         motor2_level_offset: Number(levelOffset),
         serial_baud_rate: Number(baudRate),
-        sms_alerts_enabled: smsEnabled,
-        sms_recipient_mobile: mobile.trim(),
-        sms_cooldown_minutes: Number(cooldownMin),
+        telegram_alerts_enabled: tgEnabled,
+        telegram_chat_id: chatId.trim(),
+        telegram_cooldown_minutes: Number(cooldownMin),
       };
-      if (fast2SmsKey.trim()) payload.fast2sms_api_key = fast2SmsKey.trim();
+      if (tgBotToken.trim()) payload.telegram_bot_token = tgBotToken.trim();
 
       const res = await api.updateSettings(payload);
       setSettings(res.settings);
-      setFast2SmsKey('');
+      setTgBotToken('');
       setNotice({
         kind: 'ok',
         text: res.syncedToHardware
@@ -190,17 +190,17 @@ export function SettingsPage({
     }
   };
 
-  const handleTestSms = async () => {
+  const handleTestTelegram = async () => {
     setBusy(true);
     setNotice(null);
     try {
-      const res = await api.sendTestSms(mobile.trim() || undefined);
+      const res = await api.sendTestTelegram(chatId.trim() || undefined);
       setNotice({
         kind: res.status === 'sent' ? 'ok' : 'err',
-        text: `Fast2SMS status: ${res.status.toUpperCase()} — ${res.providerResponse}`,
+        text: `Telegram result: ${res.status.toUpperCase()} — ${res.providerResponse}`,
       });
     } catch (err) {
-      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'SMS test failed' });
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Telegram test failed' });
     } finally {
       setBusy(false);
     }
@@ -349,7 +349,7 @@ export function SettingsPage({
         </div>
       </section>
 
-      {/* Main Thresholds & Fast2SMS Configuration Form */}
+      {/* Main Thresholds & Telegram Configuration Form */}
       <form onSubmit={(e) => void handleSaveSettings(e)} className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <section className="panel-card rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-2.5">
@@ -431,85 +431,85 @@ export function SettingsPage({
         <section className="panel-card rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <Smartphone className="h-5 w-5 text-emerald-400" />
+              <Smartphone className="h-5 w-5 text-sky-400" />
               <div>
-                <h2 className="text-base font-bold text-slate-100">Fast2SMS Mobile Alerts (India)</h2>
+                <h2 className="text-base font-bold text-slate-100">Telegram Bot Alerts</h2>
                 <p className="text-xs text-slate-400">
-                  Stores admin mobile &amp; Fast2SMS key for Motor 2 ≤ {m2Warn} L/min alerts.
+                  Sends instant Telegram messages directly from the browser when Motor 2 hits ≤ {m2Warn} L/min.
                 </p>
               </div>
             </div>
             <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
               <input
                 type="checkbox"
-                checked={smsEnabled}
-                onChange={(e) => setSmsEnabled(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-600 accent-cyan-500"
+                checked={tgEnabled}
+                onChange={(e) => setTgEnabled(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-600 accent-sky-500"
               />
-              Enable SMS
+              Enable Telegram
             </label>
           </div>
 
           <div className="space-y-3">
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Admin Mobile Number (10-digit Indian)</label>
+              <label className="mb-1 block text-xs text-slate-300">Telegram Chat ID (from @userinfobot)</label>
               <input
-                type="tel"
-                value={mobile}
-                onChange={(e) => setMobile(e.target.value)}
-                placeholder="e.g. 9876543210"
-                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-500/60 focus:outline-none"
+                type="text"
+                value={chatId}
+                onChange={(e) => setChatId(e.target.value)}
+                placeholder="e.g. 123456789"
+                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-sky-500/60 focus:outline-none"
               />
             </div>
 
             <div>
               <div className="mb-1 flex items-center justify-between text-xs">
-                <label className="text-slate-300">Fast2SMS API Key</label>
+                <label className="text-slate-300">Telegram Bot Token (from @BotFather)</label>
                 <span className="font-mono text-[10px] text-slate-400">
-                  {settings?.fast2sms_api_key_configured
-                    ? `Saved: ${settings.fast2sms_api_key_masked}`
+                  {settings?.telegram_bot_token_configured
+                    ? `Saved: ${settings.telegram_bot_token_masked}`
                     : 'Not configured'}
                 </span>
               </div>
               <input
                 type="password"
-                value={fast2SmsKey}
-                onChange={(e) => setFast2SmsKey(e.target.value)}
+                value={tgBotToken}
+                onChange={(e) => setTgBotToken(e.target.value)}
                 placeholder={
-                  settings?.fast2sms_api_key_configured
-                    ? 'Leave blank to keep existing API key'
-                    : 'Paste your Fast2SMS Authorization API key'
+                  settings?.telegram_bot_token_configured
+                    ? 'Leave blank to keep existing bot token'
+                    : 'Paste bot token (e.g. 7123456789:AAH...)'
                 }
-                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-500/60 focus:outline-none"
+                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-sky-500/60 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs text-slate-300">SMS Cooldown (minutes)</label>
+              <label className="mb-1 block text-xs text-slate-300">Alert Cooldown (minutes)</label>
               <input
                 type="number"
                 min={1}
                 max={180}
                 value={cooldownMin}
                 onChange={(e) => setCooldownMin(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 focus:border-cyan-500/60 focus:outline-none"
+                className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2 font-mono text-sm text-slate-100 focus:border-sky-500/60 focus:outline-none"
               />
             </div>
           </div>
 
           <p className="rounded-lg border border-slate-800 bg-[#080f1a]/70 px-3 py-2 text-[11px] text-slate-400">
-            Note: In frontend-only deployments, browser CORS rules may block direct Fast2SMS HTTP calls. Any carrier/CORS result is logged honestly in Warning &amp; Alarms → Fast2SMS Delivery Audit Log.
+            Quick setup: Message <code className="text-sky-300">@BotFather</code> → <code>/newbot</code> to get your token, press <strong>Start</strong> in your new bot chat, get your Chat ID from <code className="text-sky-300">@userinfobot</code>, then click <strong>Send Test Telegram</strong>.
           </p>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <button
               type="button"
-              onClick={() => void handleTestSms()}
+              onClick={() => void handleTestTelegram()}
               disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/15 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
-              Send Test SMS
+              Send Test Telegram
             </button>
 
             <button

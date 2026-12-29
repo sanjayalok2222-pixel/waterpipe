@@ -31,10 +31,10 @@ interface InternalSettings {
   serial_port: string;
   serial_baud_rate: number;
   serial_auto_connect: boolean;
-  sms_alerts_enabled: boolean;
-  sms_recipient_mobile: string;
-  fast2sms_api_key: string;
-  sms_cooldown_minutes: number;
+  telegram_alerts_enabled: boolean;
+  telegram_chat_id: string;
+  telegram_bot_token: string;
+  telegram_cooldown_minutes: number;
   updated_at: string;
 }
 
@@ -63,10 +63,10 @@ const DEFAULT_SETTINGS: InternalSettings = {
   serial_port: 'Web Serial USB',
   serial_baud_rate: 115200,
   serial_auto_connect: false,
-  sms_alerts_enabled: false,
-  sms_recipient_mobile: '',
-  fast2sms_api_key: '',
-  sms_cooldown_minutes: 10,
+  telegram_alerts_enabled: false,
+  telegram_chat_id: '',
+  telegram_bot_token: '',
+  telegram_cooldown_minutes: 5,
   updated_at: new Date().toISOString(),
 };
 
@@ -144,11 +144,11 @@ export function getPublicSettings(): AdminSettings {
     serial_port: s.serial_port,
     serial_baud_rate: s.serial_baud_rate,
     serial_auto_connect: s.serial_auto_connect,
-    sms_alerts_enabled: s.sms_alerts_enabled,
-    sms_recipient_mobile: s.sms_recipient_mobile,
-    fast2sms_api_key_configured: Boolean(s.fast2sms_api_key.trim()),
-    fast2sms_api_key_masked: maskApiKey(s.fast2sms_api_key),
-    sms_cooldown_minutes: s.sms_cooldown_minutes,
+    telegram_alerts_enabled: s.telegram_alerts_enabled,
+    telegram_chat_id: s.telegram_chat_id,
+    telegram_bot_token_configured: Boolean(s.telegram_bot_token.trim()),
+    telegram_bot_token_masked: maskApiKey(s.telegram_bot_token),
+    telegram_cooldown_minutes: s.telegram_cooldown_minutes,
     updated_at: s.updated_at,
   };
 }
@@ -161,23 +161,16 @@ export function updateSettings(patch: Record<string, unknown>): AdminSettings {
     throw new Error('Critical threshold cannot be higher than Warning threshold.');
   }
 
-  let nextMobile = cur.sms_recipient_mobile;
-  if (typeof patch.sms_recipient_mobile === 'string') {
-    const trimmed = patch.sms_recipient_mobile.trim();
-    if (trimmed === '') {
-      nextMobile = '';
-    } else {
-      const norm = normalizeIndianMobile(trimmed);
-      if (!norm) throw new Error('Enter a valid 10-digit Indian mobile number (e.g. 9876543210).');
-      nextMobile = norm;
-    }
+  let nextChatId = cur.telegram_chat_id;
+  if (typeof patch.telegram_chat_id === 'string') {
+    nextChatId = patch.telegram_chat_id.trim();
   }
 
-  let nextKey = cur.fast2sms_api_key;
-  if (patch.clear_fast2sms_api_key === true) {
-    nextKey = '';
-  } else if (typeof patch.fast2sms_api_key === 'string' && patch.fast2sms_api_key.trim()) {
-    nextKey = patch.fast2sms_api_key.trim();
+  let nextToken = cur.telegram_bot_token;
+  if (patch.clear_telegram_bot_token === true) {
+    nextToken = '';
+  } else if (typeof patch.telegram_bot_token === 'string' && patch.telegram_bot_token.trim()) {
+    nextToken = patch.telegram_bot_token.trim();
   }
 
   const next: InternalSettings = {
@@ -190,10 +183,10 @@ export function updateSettings(patch: Record<string, unknown>): AdminSettings {
     flow_level_steps: typeof patch.flow_level_steps === 'number' ? Math.round(patch.flow_level_steps) : cur.flow_level_steps,
     motor2_level_offset: typeof patch.motor2_level_offset === 'number' ? Math.round(patch.motor2_level_offset) : cur.motor2_level_offset,
     serial_baud_rate: typeof patch.serial_baud_rate === 'number' ? Math.round(patch.serial_baud_rate) : cur.serial_baud_rate,
-    sms_alerts_enabled: typeof patch.sms_alerts_enabled === 'boolean' ? patch.sms_alerts_enabled : cur.sms_alerts_enabled,
-    sms_recipient_mobile: nextMobile,
-    fast2sms_api_key: nextKey,
-    sms_cooldown_minutes: typeof patch.sms_cooldown_minutes === 'number' ? Math.round(patch.sms_cooldown_minutes) : cur.sms_cooldown_minutes,
+    telegram_alerts_enabled: typeof patch.telegram_alerts_enabled === 'boolean' ? patch.telegram_alerts_enabled : cur.telegram_alerts_enabled,
+    telegram_chat_id: nextChatId,
+    telegram_bot_token: nextToken,
+    telegram_cooldown_minutes: typeof patch.telegram_cooldown_minutes === 'number' ? Math.round(patch.telegram_cooldown_minutes) : cur.telegram_cooldown_minutes,
     updated_at: new Date().toISOString(),
   };
 
@@ -456,9 +449,9 @@ export function getSmsLogs(limit = 50): SmsLogRecord[] {
   return readJson<SmsLogRecord[]>(KEYS.smsLogs, []).slice(0, limit);
 }
 
-export async function dispatchSmsAlert(params: {
+export async function dispatchTelegramAlert(params: {
   message: string;
-  recipientOverride?: string;
+  chatIdOverride?: string;
   alertId?: number | null;
   forceSend?: boolean;
 }): Promise<{
@@ -468,22 +461,21 @@ export async function dispatchSmsAlert(params: {
   recipient: string;
 }> {
   const settings = getInternalSettings();
-  const apiKey = settings.fast2sms_api_key.trim();
-  const rawRecipient = (params.recipientOverride ?? settings.sms_recipient_mobile).trim();
-  const mobile = normalizeIndianMobile(rawRecipient);
+  const botToken = settings.telegram_bot_token.trim();
+  const chatId = (params.chatIdOverride ?? settings.telegram_chat_id).trim();
 
-  if (!params.forceSend && !settings.sms_alerts_enabled) {
+  if (!params.forceSend && !settings.telegram_alerts_enabled) {
     const res = {
       status: 'disabled' as const,
       httpStatus: null,
-      providerResponse: 'SMS alerts are disabled in Admin Settings.',
-      recipient: mobile ?? rawRecipient,
+      providerResponse: 'Telegram alerts are disabled in Admin Settings.',
+      recipient: chatId || 'unconfigured',
     };
     appendSmsLog({
       alert_id: params.alertId ?? null,
-      recipient: rawRecipient || 'unconfigured',
+      recipient: res.recipient,
       message: params.message,
-      provider: 'fast2sms',
+      provider: 'telegram',
       status: res.status,
       http_status: null,
       provider_response: res.providerResponse,
@@ -492,20 +484,20 @@ export async function dispatchSmsAlert(params: {
     return res;
   }
 
-  if (!apiKey || !mobile) {
+  if (!botToken || !chatId) {
     const res = {
       status: 'not_configured' as const,
       httpStatus: null,
-      providerResponse: !apiKey
-        ? 'Fast2SMS API key is not configured.'
-        : 'Enter a valid 10-digit Indian mobile number.',
-      recipient: mobile ?? rawRecipient,
+      providerResponse: !botToken
+        ? 'Telegram Bot Token is not configured (get it from @BotFather).'
+        : 'Telegram Chat ID is not configured (get it from @userinfobot).',
+      recipient: chatId || 'unconfigured',
     };
     appendSmsLog({
       alert_id: params.alertId ?? null,
-      recipient: rawRecipient || 'unconfigured',
+      recipient: res.recipient,
       message: params.message,
-      provider: 'fast2sms',
+      provider: 'telegram',
       status: res.status,
       http_status: null,
       provider_response: res.providerResponse,
@@ -514,44 +506,35 @@ export async function dispatchSmsAlert(params: {
     return res;
   }
 
-  // Attempt direct Fast2SMS BulkV2 API call; honestly log CORS/network failures
+  // Telegram Bot API natively supports direct HTTPS POST from browsers (CORS enabled!)
   try {
-    const response = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+    const response = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
       method: 'POST',
-      headers: {
-        authorization: apiKey,
-        'Content-Type': 'application/json',
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        route: 'q',
-        message: params.message,
-        numbers: mobile,
+        chat_id: chatId,
+        text: params.message,
+        parse_mode: 'HTML',
       }),
     });
-    const text = await response.text();
-    let parsed: { return?: boolean; message?: string | string[] } | null = null;
-    try {
-      parsed = JSON.parse(text) as { return?: boolean; message?: string | string[] };
-    } catch {
-      // ignore non-JSON
-    }
-    const ok = response.ok && parsed?.return === true;
-    const providerResponse = parsed?.message
-      ? Array.isArray(parsed.message)
-        ? parsed.message.join('; ')
-        : String(parsed.message)
-      : text.slice(0, 260);
+
+    const data = (await response.json().catch(() => null)) as { ok?: boolean; description?: string } | null;
+    const ok = response.ok && data?.ok === true;
+    const providerResponse = ok
+      ? 'Telegram message delivered!'
+      : data?.description || `HTTP ${response.status} from Telegram API`;
+
     const res = {
       status: ok ? ('sent' as const) : ('failed' as const),
       httpStatus: response.status,
       providerResponse,
-      recipient: mobile,
+      recipient: chatId,
     };
     appendSmsLog({
       alert_id: params.alertId ?? null,
-      recipient: mobile,
+      recipient: chatId,
       message: params.message,
-      provider: 'fast2sms',
+      provider: 'telegram',
       status: res.status,
       http_status: res.httpStatus,
       provider_response: res.providerResponse,
@@ -563,14 +546,14 @@ export async function dispatchSmsAlert(params: {
     const res = {
       status: 'failed' as const,
       httpStatus: null,
-      providerResponse: `Browser blocked direct Fast2SMS call (CORS/network: ${msg}). Use a server-side proxy for live carrier SMS.`,
-      recipient: mobile,
+      providerResponse: `Network error contacting Telegram Bot API: ${msg}`,
+      recipient: chatId,
     };
     appendSmsLog({
       alert_id: params.alertId ?? null,
-      recipient: mobile,
+      recipient: chatId,
       message: params.message,
-      provider: 'fast2sms',
+      provider: 'telegram',
       status: res.status,
       http_status: null,
       provider_response: res.providerResponse,
@@ -608,7 +591,7 @@ export async function loginAdmin(username: string, password: string): Promise<Ad
     username: creds.username,
     role: 'admin',
     full_name: creds.fullName,
-    mobile_number: settings.sms_recipient_mobile,
+    telegram_chat_id: settings.telegram_chat_id,
     must_change_password: creds.mustChangePassword,
   };
   writeJson(KEYS.session, user);
