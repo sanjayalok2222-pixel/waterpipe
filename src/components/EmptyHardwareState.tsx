@@ -144,11 +144,11 @@ export function EmptyHardwareState({
           </div>
         )}
 
-        {isPortOpenWaiting && rawLines.length > 0 && (
+        {rawLines.length > 0 && (
           <div className="rounded-xl border border-slate-800 bg-[#050a12] p-3">
             <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
               <Terminal className="h-3 w-3 text-cyan-400" />
-              Live Raw ESP32 Output
+              Live Raw ESP32 Output (send this format if values show --)
             </div>
             <pre className="max-h-24 overflow-y-auto font-mono text-[11px] leading-relaxed text-emerald-300/90 whitespace-pre-wrap break-all">
               {rawLines.join('\n')}

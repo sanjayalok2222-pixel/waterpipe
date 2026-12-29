@@ -62,7 +62,28 @@ export function DashboardPage({
 
   return (
     <div className="animate-fade-in space-y-6">
-      {!telemetry.hardwareConnected && (
+      {telemetry.hardwareConnected ? (
+        <div className="panel-card mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-emerald-500/40 bg-emerald-950/20 px-5 py-3">
+          <div className="flex items-center gap-3 text-xs">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]" />
+            <span className="font-bold tracking-wider text-emerald-300 uppercase">CONNECTED</span>
+            <span className="font-mono text-slate-200">
+              {serial.mode === 'wifi' ? `Wi-Fi IP: ${serial.portPath}` : `USB Serial: ${serial.portPath ?? 'ESP32'}`}
+            </span>
+            <span className="hidden text-slate-400 sm:inline">
+              · Packets: {telemetry.packetsReceived.toLocaleString()}
+              {serial.mode === 'wifi' && serial.latencyMs !== null ? ` · ${serial.latencyMs}ms` : ''}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onDisconnectUsb}
+            className="rounded-lg border border-red-500/35 bg-red-500/12 px-3 py-1 text-[11px] font-semibold text-red-200 transition hover:bg-red-500/20"
+          >
+            Disconnect
+          </button>
+        </div>
+      ) : (
         <EmptyHardwareState
           serial={serial}
           savedIp={savedIp}

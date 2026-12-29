@@ -79,41 +79,64 @@ function toFiniteNumber(val: unknown): number | null {
 }
 
 /**
- * Parses real ESP32 serial lines into Esp32Packet.
- * Supports our firmware JSON format AND common alternate ESP32 JSON/text formats.
+ * Parses real ESP32 serial or HTTP responses into Esp32Packet.
+ * Supports our firmware JSON format AND common alternate ESP32 JSON/text/HTML formats.
  * NEVER fabricates or guesses missing readings.
  */
 export function parseEsp32Line(rawLine: string): Esp32Packet | null {
   const trimmed = rawLine.trim();
   if (!trimmed) return null;
 
-  // 1. JSON format (primary firmware protocol + common key aliases)
+  // 1. JSON format (primary firmware protocol + camelCase/snake_case aliases)
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
     try {
       const obj = JSON.parse(trimmed) as Record<string, unknown>;
-      if (obj.type === 'ack' || obj.type === 'boot') return null;
+      if (obj.type === 'ack' || obj.type === 'boot' || obj.type === 'wifi') return null;
 
       const m1 =
         toFiniteNumber(obj.m1_flow) ??
+        toFiniteNumber(obj.m1Flow) ??
         toFiniteNumber(obj.motor1_flow) ??
+        toFiniteNumber(obj.motor1Flow) ??
         toFiniteNumber(obj.motor1) ??
         toFiniteNumber(obj.flow1) ??
+        toFiniteNumber(obj.flow_1) ??
+        toFiniteNumber(obj.flowRate1) ??
+        toFiniteNumber(obj.flow_rate_1) ??
+        toFiniteNumber(obj.rate1) ??
         toFiniteNumber(obj.m1);
 
       const m2 =
         toFiniteNumber(obj.m2_flow) ??
+        toFiniteNumber(obj.m2Flow) ??
         toFiniteNumber(obj.motor2_flow) ??
+        toFiniteNumber(obj.motor2Flow) ??
         toFiniteNumber(obj.motor2) ??
         toFiniteNumber(obj.flow2) ??
+        toFiniteNumber(obj.flow_2) ??
+        toFiniteNumber(obj.flowRate2) ??
+        toFiniteNumber(obj.flow_rate_2) ??
+        toFiniteNumber(obj.rate2) ??
         toFiniteNumber(obj.m2);
 
-      // Single-sensor fallback: only if exact `flow` / `flow_rate` key present, mirror? No — stay strictly honest!
       if (m1 === null || m2 === null) return null;
 
       const m1Total =
-        toFiniteNumber(obj.m1_total) ?? toFiniteNumber(obj.total1) ?? toFiniteNumber(obj.m1_litres) ?? undefined;
+        toFiniteNumber(obj.m1_total) ??
+        toFiniteNumber(obj.m1Total) ??
+        toFiniteNumber(obj.total1) ??
+        toFiniteNumber(obj.total_1) ??
+        toFiniteNumber(obj.m1_litres) ??
+        toFiniteNumber(obj.litres1) ??
+        undefined;
       const m2Total =
-        toFiniteNumber(obj.m2_total) ?? toFiniteNumber(obj.total2) ?? toFiniteNumber(obj.m2_litres) ?? undefined;
+        toFiniteNumber(obj.m2_total) ??
+        toFiniteNumber(obj.m2Total) ??
+        toFiniteNumber(obj.total2) ??
+        toFiniteNumber(obj.total_2) ??
+        toFiniteNumber(obj.m2_litres) ??
+        toFiniteNumber(obj.litres2) ??
+        undefined;
 
       return {
         device: typeof obj.device === 'string' ? obj.device : 'ESP32-WATER-01',
@@ -136,15 +159,20 @@ export function parseEsp32Line(rawLine: string): Esp32Packet | null {
     }
   }
 
-  // 2. Common plain-text ESP32 Serial output: e.g. "M1: 120.5 L/min, M2: 115.2 L/min"
-  const m1Match = trimmed.match(/(?:m(?:otor)?\s*1|flow\s*1)\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)/i);
-  const m2Match = trimmed.match(/(?:m(?:otor)?\s*2|flow\s*2)\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)/i);
+  // 2. Strip simple HTML tags if ESP32 returned an HTML status page
+  const plainText = trimmed.includes('<') && trimmed.includes('>')
+    ? trimmed.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    : trimmed;
+
+  // 3. Common plain-text ESP32 Serial / HTML output: e.g. "M1: 120.5 L/min, M2: 115.2 L/min"
+  const m1Match = plainText.match(/(?:m(?:otor)?\s*1|flow\s*1|f1)\s*[:=-]?\s*([0-9]+(?:\.[0-9]+)?)/i);
+  const m2Match = plainText.match(/(?:m(?:otor)?\s*2|flow\s*2|f2)\s*[:=-]?\s*([0-9]+(?:\.[0-9]+)?)/i);
   if (m1Match && m2Match) {
     const m1 = Number(m1Match[1]);
     const m2 = Number(m2Match[1]);
     if (Number.isFinite(m1) && Number.isFinite(m2)) {
       return {
-        device: 'ESP32-SERIAL',
+        device: 'ESP32-LIVE',
         m1_flow: Math.max(0, m1),
         m2_flow: Math.max(0, m2),
       };

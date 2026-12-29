@@ -8,13 +8,13 @@ interface StatusBadgeProps {
 }
 
 export function StatusBadge({ status, size = 'md', pulse = true }: StatusBadgeProps) {
-  const padding = size === 'sm' ? 'px-2 py-0.5 text-[11px]' : 'px-3 py-1 text-xs';
+  const padding = size === 'sm' ? 'px-2.5 py-0.5 text-[11px]' : 'px-3 py-1 text-xs';
   const iconSize = size === 'sm' ? 'h-3 w-3' : 'h-3.5 w-3.5';
 
   if (status === 'CRITICAL') {
     return (
       <span
-        className={`inline-flex items-center gap-1.5 rounded-full border border-red-500/50 bg-red-500/15 font-semibold tracking-wider text-red-300 uppercase ${padding} ${pulse ? 'animate-alarm-pulse' : ''}`}
+        className={`inline-flex items-center gap-1.5 rounded-full border border-red-500/60 bg-red-500/20 font-bold tracking-wider text-red-200 uppercase ${padding} ${pulse ? 'animate-alarm-pulse' : ''}`}
       >
         <OctagonAlert className={iconSize} />
         Critical
@@ -25,7 +25,7 @@ export function StatusBadge({ status, size = 'md', pulse = true }: StatusBadgePr
   if (status === 'WARNING') {
     return (
       <span
-        className={`inline-flex items-center gap-1.5 rounded-full border border-amber-500/50 bg-amber-500/15 font-semibold tracking-wider text-amber-300 uppercase ${padding} ${pulse ? 'animate-warning-pulse' : ''}`}
+        className={`inline-flex items-center gap-1.5 rounded-full border border-amber-500/60 bg-amber-500/20 font-bold tracking-wider text-amber-200 uppercase ${padding} ${pulse ? 'animate-warning-pulse' : ''}`}
       >
         <AlertTriangle className={iconSize} />
         Warning
@@ -36,10 +36,10 @@ export function StatusBadge({ status, size = 'md', pulse = true }: StatusBadgePr
   if (status === 'NORMAL') {
     return (
       <span
-        className={`inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/12 font-semibold tracking-wider text-emerald-300 uppercase ${padding}`}
+        className={`inline-flex items-center gap-1.5 rounded-full border border-emerald-500/50 bg-emerald-500/15 font-bold tracking-wider text-emerald-300 uppercase ${padding}`}
       >
         <CheckCircle2 className={iconSize} />
-        Normal
+        Connected
       </span>
     );
   }

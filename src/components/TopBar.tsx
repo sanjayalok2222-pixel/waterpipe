@@ -60,7 +60,7 @@ export function TopBar({
           {hardwareConnected ? (
             <>
               <Wifi className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="text-emerald-300">ESP32 Live</span>
+              <span className="text-emerald-300 font-semibold">CONNECTED</span>
             </>
           ) : isWaiting ? (
             <>

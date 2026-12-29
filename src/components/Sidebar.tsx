@@ -167,12 +167,14 @@ export function Sidebar({
                 }`}
               />
             </div>
-            <div className="mt-2 font-mono text-[11px] text-slate-300 truncate">
-              {hardwareConnected
-                ? `LIVE · ${serial.portPath ?? 'ESP32'}`
-                : serial.connected
-                  ? `WAITING · ${serial.portPath ?? 'ESP32'}`
-                  : 'DISCONNECTED'}
+            <div className="mt-2 font-mono text-[11px] font-semibold truncate">
+              {hardwareConnected ? (
+                <span className="text-emerald-300">CONNECTED · {serial.portPath ?? 'ESP32'}</span>
+              ) : serial.connected ? (
+                <span className="text-amber-300">WAITING · {serial.portPath ?? 'ESP32'}</span>
+              ) : (
+                <span className="text-slate-400">DISCONNECTED</span>
+              )}
             </div>
             <div className="mt-0.5 text-[10px] text-slate-500">
               {serial.mode === 'wifi'

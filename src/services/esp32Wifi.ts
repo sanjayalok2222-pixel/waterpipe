@@ -88,8 +88,8 @@ class Esp32WifiClient {
     const baseUrl = normalizeEsp32BaseUrl(ipInput);
     saveEsp32Ip(ipInput);
 
-    // Probe candidate JSON endpoints: /api/data, /data, /status
-    const candidates = ['/api/data', '/data', '/status'];
+    // Probe candidate JSON & HTML endpoints on ESP32
+    const candidates = ['/api/data', '/data', '/status', '/telemetry', '/readings', '/sensor', '/flow', '/'];
     let matchedPath: string | null = null;
     let firstPacket: Esp32Packet | null = null;
     let firstRaw = '';
