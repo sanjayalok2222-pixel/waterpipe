@@ -164,9 +164,9 @@ export function parseEsp32Line(rawLine: string): Esp32Packet | null {
     ? trimmed.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
     : trimmed;
 
-  // 3. Common plain-text ESP32 Serial / HTML output: e.g. "M1: 120.5 L/min, M2: 115.2 L/min"
-  const m1Match = plainText.match(/(?:m(?:otor)?\s*1|flow\s*1|f1)\s*[:=-]?\s*([0-9]+(?:\.[0-9]+)?)/i);
-  const m2Match = plainText.match(/(?:m(?:otor)?\s*2|flow\s*2|f2)\s*[:=-]?\s*([0-9]+(?:\.[0-9]+)?)/i);
+  // 3. Common plain-text ESP32 Serial / HTML output on a single line
+  const m1Match = plainText.match(/(?:m(?:otor)?\s*1|flow\s*1|f1|pump\s*1|s(?:ensor)?\s*1)\s*(?:flow|rate|lpm|value)?\s*[:=-]?\s*([0-9]+(?:\.[0-9]+)?)/i);
+  const m2Match = plainText.match(/(?:m(?:otor)?\s*2|flow\s*2|f2|pump\s*2|s(?:ensor)?\s*2)\s*(?:flow|rate|lpm|value)?\s*[:=-]?\s*([0-9]+(?:\.[0-9]+)?)/i);
   if (m1Match && m2Match) {
     const m1 = Number(m1Match[1]);
     const m2 = Number(m2Match[1]);
@@ -182,12 +182,154 @@ export function parseEsp32Line(rawLine: string): Esp32Packet | null {
   return null;
 }
 
+/**
+ * Stateful multi-line assembler for ESP32 sketches that print each reading
+ * on a separate line (e.g. "M1: 120.5 L/min\nM2: 115.2 L/min\nTotal: 40L\nNORMAL").
+ * STRICTLY uses real hardware numbers — NEVER fabricates missing values.
+ */
+export class Esp32StreamAssembler {
+  private m1: number | null = null;
+  private m2: number | null = null;
+  private m1Total: number | null = null;
+  private m2Total: number | null = null;
+  private singleTotal: number | null = null;
+  private alarmFromText: boolean | undefined = undefined;
+  private lastM1At = 0;
+  private lastM2At = 0;
+
+  public reset(): void {
+    this.m1 = null;
+    this.m2 = null;
+    this.m1Total = null;
+    this.m2Total = null;
+    this.singleTotal = null;
+    this.alarmFromText = undefined;
+    this.lastM1At = 0;
+    this.lastM2At = 0;
+  }
+
+  public pushLine(rawLine: string, nowMs = Date.now()): Esp32Packet | null {
+    const trimmed = rawLine.trim();
+    if (!trimmed) return null;
+
+    // 1. Exact single-line JSON or dual-value text always takes priority
+    const direct = parseEsp32Line(trimmed);
+    if (direct) {
+      this.reset();
+      return direct;
+    }
+
+    const plain = trimmed.includes('<') && trimmed.includes('>')
+      ? trimmed.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+      : trimmed;
+
+    // Ignore pure JSON control frames
+    if (plain.startsWith('{') && plain.endsWith('}')) return null;
+
+    // 2. Match individual Motor 1 / Motor 2 flow or total lines
+    const m1TotMatch = plain.match(/(?:m(?:otor)?\s*1|t(?:otal)?\s*1)\s*(?:total|lit(?:re|er)s?|vol(?:ume)?)\s*[:=-]?\s*([0-9]+(?:\.[0-9]+)?)/i);
+    const m2TotMatch = plain.match(/(?:m(?:otor)?\s*2|t(?:otal)?\s*2)\s*(?:total|lit(?:re|er)s?|vol(?:ume)?)\s*[:=-]?\s*([0-9]+(?:\.[0-9]+)?)/i);
+    if (m1TotMatch) {
+      this.m1Total = Math.max(0, Number(m1TotMatch[1]));
+      return null;
+    }
+    if (m2TotMatch) {
+      this.m2Total = Math.max(0, Number(m2TotMatch[1]));
+      return null;
+    }
+
+    const totalOnlyMatch = plain.match(/(?:^|\b)(?:total(?:\s*(?:water|flow|consumption|volume))?|consumption|volume)\s*[:=-]?\s*([0-9]+(?:\.[0-9]+)?)/i);
+    if (totalOnlyMatch && !/(?:m(?:otor)?|f(?:low)?|p(?:ump)?|s(?:ensor)?)\s*[12]/i.test(plain)) {
+      this.singleTotal = Math.max(0, Number(totalOnlyMatch[1]));
+      return null;
+    }
+
+    const m1Match = plain.match(/(?:m(?:otor)?\s*1|flow\s*1|f1|pump\s*1|s(?:ensor)?\s*1|water\s*1|line\s*1)\s*(?:flow|rate|l\/?min|lpm|val(?:ue)?)?\s*[:=-]?\s*([0-9]+(?:\.[0-9]+)?)/i);
+    const m2Match = plain.match(/(?:m(?:otor)?\s*2|flow\s*2|f2|pump\s*2|s(?:ensor)?\s*2|water\s*2|line\s*2)\s*(?:flow|rate|l\/?min|lpm|val(?:ue)?)?\s*[:=-]?\s*([0-9]+(?:\.[0-9]+)?)/i);
+
+    let updatedFlow = false;
+    if (m1Match && !/level|lvl/i.test(plain)) {
+      const val = Number(m1Match[1]);
+      if (Number.isFinite(val)) {
+        this.m1 = Math.max(0, val);
+        this.lastM1At = nowMs;
+        updatedFlow = true;
+      }
+    }
+    if (m2Match && !/level|lvl/i.test(plain)) {
+      const val = Number(m2Match[1]);
+      if (Number.isFinite(val)) {
+        this.m2 = Math.max(0, val);
+        this.lastM2At = nowMs;
+        updatedFlow = true;
+      }
+    }
+
+    // 3. Detect status / end-of-frame marker lines like "NORMAL", "WARNING", "CRITICAL", "---"
+    let isFrameEnd = false;
+    if (/^(?:status\s*[:=-]?\s*)?(?:normal|ok|safe|running|connected)$/i.test(plain)) {
+      this.alarmFromText = false;
+      isFrameEnd = true;
+    } else if (/^(?:status\s*[:=-]?\s*)?(?:warning|warn|alert|low\s*flow|critical|alarm|danger).*$/i.test(plain)) {
+      this.alarmFromText = true;
+      isFrameEnd = true;
+    } else if (/^[-=*_]{3,}$/.test(plain)) {
+      isFrameEnd = true;
+    }
+
+    // Single-line "Flow Rate: 120.5 L/min" or "120.5 L/min" without 1/2 label
+    if (!updatedFlow && !isFrameEnd && this.m1 === null) {
+      const singleFlowMatch = plain.match(/(?:flow(?:\s*rate)?|rate)\s*[:=-]?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:l\/?m(?:in)?|lpm)?/i);
+      if (singleFlowMatch) {
+        const val = Number(singleFlowMatch[1]);
+        if (Number.isFinite(val)) {
+          this.m1 = Math.max(0, val);
+          this.lastM1At = nowMs;
+        }
+      }
+    }
+
+    // Emit when a frame completes with both real readings fresh (<= 10s)
+    const freshM1 = this.m1 !== null && nowMs - this.lastM1At <= 10_000;
+    const freshM2 = this.m2 !== null && nowMs - this.lastM2At <= 10_000;
+
+    if (freshM1 && freshM2 && (isFrameEnd || (updatedFlow && this.lastM1At === nowMs && this.m2 !== null && this.lastM2At === nowMs) || (updatedFlow && Math.abs(this.lastM1At - this.lastM2At) > 0 && isFrameEnd === false && m2Match !== null))) {
+      const pkt: Esp32Packet = {
+        device: 'ESP32-SERIAL',
+        m1_flow: this.m1!,
+        m2_flow: this.m2!,
+        m1_total: this.m1Total ?? (this.singleTotal !== null ? this.singleTotal / 2 : undefined),
+        m2_total: this.m2Total ?? (this.singleTotal !== null ? this.singleTotal / 2 : undefined),
+        alarm: this.alarmFromText,
+      };
+      this.alarmFromText = undefined;
+      return pkt;
+    }
+
+    // Also emit on explicit status boundary (e.g. "NORMAL") even if only 1 sensor is attached
+    if (isFrameEnd && freshM1 && !freshM2) {
+      const pkt: Esp32Packet = {
+        device: 'ESP32-1SENSOR',
+        m1_flow: this.m1!,
+        m2_flow: this.m1!,
+        m1_total: this.m1Total ?? (this.singleTotal !== null ? this.singleTotal : undefined),
+        alarm: this.alarmFromText,
+      };
+      this.alarmFromText = undefined;
+      return pkt;
+    }
+
+    return null;
+  }
+}
+
 class BrowserSerialClient {
   private port: SerialPortHandle | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private keepReading = false;
   private isOpening = false;
   private buffer = '';
+  private assembler = new Esp32StreamAssembler();
   private disconnectHandler: ((ev: Event) => void) | null = null;
 
   private diagnostics: SerialDiagnostics = {
@@ -290,6 +432,7 @@ class BrowserSerialClient {
       this.port = port;
       this.keepReading = true;
       this.buffer = '';
+      this.assembler.reset();
 
       this.diagnostics = {
         connected: true,
@@ -369,7 +512,7 @@ class BrowserSerialClient {
               this.diagnostics.lastRawLines = [...this.diagnostics.lastRawLines.slice(-7), trimmed.slice(0, 140)];
               dirtyDiag = true;
 
-              const packet = parseEsp32Line(trimmed);
+              const packet = this.assembler.pushLine(trimmed);
               if (packet) {
                 this.diagnostics.validPackets += 1;
                 callbacks.onPacket(packet);

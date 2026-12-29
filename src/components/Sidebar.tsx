@@ -182,9 +182,9 @@ export function Sidebar({
                 : `Baud ${serial.baudRate} · Pkts: ${serial.packetsReceived} · RX: ${(serial.rxBytes ?? 0).toLocaleString()}B`}
             </div>
             {serial.connected && (serial.lastRawLines?.length ?? 0) > 0 && serial.packetsReceived === 0 && (
-              <div className="mt-1.5 truncate rounded bg-black/50 px-1.5 py-0.5 font-mono text-[9px] text-amber-300" title={serial.lastRawLines?.slice(-1)[0]}>
-                RX: {serial.lastRawLines?.slice(-1)[0]}
-              </div>
+              <pre className="mt-1.5 max-h-20 overflow-y-auto rounded bg-black/60 p-1.5 font-mono text-[9px] leading-snug text-amber-300 whitespace-pre-wrap break-all">
+                {serial.lastRawLines?.slice(-5).join('\n')}
+              </pre>
             )}
           </div>
 
