@@ -10,7 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import { Calendar, Database, Download, Droplets, RefreshCw } from 'lucide-react';
-import { api } from '../api';
+import { api, apiUrl } from '../api';
 import type { DailyRecord, HistorySummary, HourlyRecord } from '../types';
 
 type TabMode = 'hourly' | 'daily' | 'overall';
@@ -177,7 +177,7 @@ export function HistoryPage() {
           </button>
 
           <a
-            href={`/api/history/export${selectedDate ? `?date=${selectedDate}` : ''}`}
+            href={apiUrl(`/api/history/export${selectedDate ? `?date=${selectedDate}` : ''}`)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
           >
             <Download className="h-3.5 w-3.5" />

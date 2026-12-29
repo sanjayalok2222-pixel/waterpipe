@@ -136,3 +136,13 @@ npm run dev:frontend
 ## Documentation
 - [Hardware Wiring & Calibration Guide](docs/WIRING.md)
 - [REST API, WebSocket & Serial Protocol](docs/API.md)
+
+## Vercel Frontend Deployment
+
+A [`vercel.json`](vercel.json) is included to build and host the React dashboard (`frontend/dist`) directly on Vercel. Because the ESP32 USB Serial bridge, WebSocket server, and SQLite database require a host computer physically connected to the ESP32 via USB, run the backend on that host and optionally expose it (e.g., via Cloudflare Tunnel) by setting these Vercel Environment Variables:
+
+- `VITE_API_BASE_URL` — e.g. `https://water-api.yourdomain.com`
+- `VITE_WS_URL` — optional explicit WebSocket URL (defaults to `wss://.../ws`)
+
+Also set `CORS_ORIGIN` in your backend `.env` to match your deployed Vercel URL.
+

@@ -110,8 +110,17 @@ export function useTelemetry() {
 
     const connect = () => {
       if (unmounted) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${protocol}//${window.location.host}/ws`;
+      const explicitWs = (import.meta.env.VITE_WS_URL ?? '').trim();
+      const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
+      let url: string;
+      if (explicitWs) {
+        url = explicitWs;
+      } else if (apiBase) {
+        url = `${apiBase.replace(/^http/, 'ws')}/ws`;
+      } else {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        url = `${protocol}//${window.location.host}/ws`;
+      }
 
       ws = new WebSocket(url);
 
