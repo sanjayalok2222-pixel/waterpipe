@@ -6,20 +6,19 @@ This guide covers wiring two water flow sensors, an I2C OLED (or 16×2 / 20×4 L
 
 | Component | Component Pin | ESP32 Pin | Notes |
 | --- | --- | --- | --- |
-| **Motor 1 Flow Sensor** | VCC (Red) | `5V / VIN` | Most Hall-effect flow sensors require 5V |
+| **Flow Sensor (Primary / Motor 1)** | VCC (Red) | `5V / VIN` | `PULSES_PER_LITRE = 450.0` (7.5 Hz per L/min) |
 | | GND (Black) | `GND` | Common ground |
-| | Signal (Yellow) | `GPIO 27` | **Use 10kΩ + 20kΩ voltage divider (5V → 3.3V)** |
-| **Motor 2 Flow Sensor** | VCC (Red) | `5V / VIN` | 5V supply |
-| | GND (Black) | `GND` | Common ground |
-| | Signal (Yellow) | `GPIO 26` | **Use 10kΩ + 20kΩ voltage divider (5V → 3.3V)** |
+| | Signal (Yellow) | `GPIO 25` | Matched to your `FLOW_PIN 25` |
+| **Flow Sensor (Optional Motor 2)** | Signal (Yellow) | `GPIO 27` | Optional second sensor line |
+| **Active Buzzer** | `+` (Long leg) | `GPIO 26` | Matched to your `BUZZER_PIN 26` |
+| | `−` (Short leg) | `GND` | Common ground |
+| **Vibration Sensor** | DO (Digital Out) | `GPIO 32` | Matched to your `VIB_PIN 32` (`INPUT_PULLUP`) |
 | **I2C Display** (SSD1306 OLED or PCF8574 LCD) | VCC | `3.3V` (OLED) / `5V` (LCD) | Check your display module voltage rating |
 | | GND | `GND` | Common ground |
-| | SDA | `GPIO 21` | Hardware I2C SDA |
-| | SCL | `GPIO 22` | Hardware I2C SCL |
-| **Active Buzzer** | `+` (Long leg) | `GPIO 25` | Use NPN transistor (2N2222) if buzzer draws > 20mA |
-| | `−` (Short leg) | `GND` | Common ground |
-| **Motor 1 Pump Relay** | `IN` (Signal) | `GPIO 32` | Optional — switch `RELAY_ACTIVE_LOW` in `config.h` if needed |
-| **Motor 2 Pump Relay** | `IN` (Signal) | `GPIO 33` | Optional — switch `RELAY_ACTIVE_LOW` in `config.h` if needed |
+| | SDA | `GPIO 21` | Hardware I2C SDA (`Wire.begin(21, 22)`) |
+| | SCL | `GPIO 22` | Hardware I2C SCL (`0x3C` OLED) |
+| **Motor 1 Pump Relay (Optional)** | `IN` (Signal) | `GPIO 18` | Moved off GPIO 32 to avoid vibration pin conflict |
+| **Motor 2 Pump Relay (Optional)** | `IN` (Signal) | `GPIO 19` | Switch `RELAY_ACTIVE_LOW` in `config.h` if needed |
 | **USB Connection** | Micro-USB / USB-C | Computer USB | Power + 115200 baud JSON telemetry |
 
 > **Safety Warning:** ESP32 GPIOs are **3.3V tolerant only**. Connecting a 5V flow sensor output directly to GPIO 26/27 can permanently damage your ESP32. Use a simple resistor divider on each signal line:
