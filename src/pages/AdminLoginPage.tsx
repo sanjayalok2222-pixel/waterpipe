@@ -92,11 +92,10 @@ export function AdminLoginPage({ onSuccess }: AdminLoginPageProps) {
         <div className="mt-6 rounded-xl border border-slate-800 bg-[#080f1a]/80 p-3 text-[11px] leading-relaxed text-slate-400">
           <div className="flex items-center gap-1.5 font-semibold text-slate-300">
             <Droplets className="h-3.5 w-3.5 text-cyan-400" />
-            Security Notice
+            Default Bootstrap Login
           </div>
-          Sessions use salted <code className="text-cyan-300">scrypt</code> password hashing, HMAC-SHA256 signed JWTs in{' '}
-          <code className="text-cyan-300">HttpOnly</code> cookies, and login rate-limiting. Configure initial credentials in{' '}
-          <code className="text-slate-200">.env</code> (see <code className="text-slate-200">README.md</code>).
+          Username: <code className="text-cyan-300">admin</code> · Password:{' '}
+          <code className="text-cyan-300">WaterAdmin@2026</code>. Stored with salted SHA-256 hash in browser storage — change it in Settings after signing in.
         </div>
       </div>
     </div>

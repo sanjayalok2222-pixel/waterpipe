@@ -14,11 +14,11 @@ import type { AdminUser } from './types';
 const PAGE_META: Record<PageRoute, { title: string; subtitle: string }> = {
   dashboard: {
     title: 'Real-Time Water Flow Dashboard',
-    subtitle: 'Live ESP32 dual-motor telemetry, level indicators & alarm monitoring',
+    subtitle: 'Live ESP32 dual-motor telemetry via Web Serial USB & alarm monitoring',
   },
   history: {
     title: 'Water Consumption History',
-    subtitle: 'Permanent hourly, daily, and overall consumption records stored in SQLite',
+    subtitle: 'Permanent hourly, daily, and overall consumption records stored locally',
   },
   alerts: {
     title: 'Warning & Alarm Console',
@@ -26,7 +26,7 @@ const PAGE_META: Record<PageRoute, { title: string; subtitle: string }> = {
   },
   settings: {
     title: 'Administrator System Settings',
-    subtitle: 'Configure ESP32 USB serial, Fast2SMS mobile alerts & motor thresholds',
+    subtitle: 'Configure ESP32 Web Serial USB, Fast2SMS mobile alerts & motor thresholds',
   },
   login: {
     title: 'Administrator Access',
@@ -47,6 +47,9 @@ export function App() {
     latestAlerts,
     unackedCount,
     toastAlert,
+    webSerialSupported,
+    connectUsb,
+    disconnectUsb,
     dismissToast,
     refreshAlerts,
     refreshBootstrap,
@@ -74,6 +77,12 @@ export function App() {
       setUser(null);
       if (activePage === 'settings') setActivePage('dashboard');
     }
+  };
+
+  const handleQuickConnectUsb = () => {
+    void connectUsb().catch(() => {
+      // error surfaced in serial.lastError banner
+    });
   };
 
   const meta = PAGE_META[activePage];
@@ -117,6 +126,7 @@ export function App() {
               serial={serial}
               chartPoints={chartPoints}
               latestAlerts={latestAlerts}
+              onConnectUsb={handleQuickConnectUsb}
               onGoToSettings={() => handleNavigate(user ? 'settings' : 'login')}
               onGoToHistory={() => handleNavigate('history')}
               onGoToAlerts={() => handleNavigate('alerts')}
@@ -128,7 +138,7 @@ export function App() {
           {activePage === 'alerts' && (
             <AlertsPage
               user={user}
-              onAlertAcknowledged={() => void refreshAlerts()}
+              onAlertAcknowledged={() => refreshAlerts()}
               onGoToLogin={() => handleNavigate('login')}
             />
           )}
@@ -143,12 +153,19 @@ export function App() {
           )}
 
           {activePage === 'settings' && user && (
-            <SettingsPage user={user} onSettingsChanged={() => void refreshBootstrap()} />
+            <SettingsPage
+              user={user}
+              serial={serial}
+              webSerialSupported={webSerialSupported}
+              onConnectUsb={connectUsb}
+              onDisconnectUsb={disconnectUsb}
+              onSettingsChanged={refreshBootstrap}
+            />
           )}
         </main>
 
         <footer className="border-t border-slate-800/70 px-6 py-3 text-center text-[11px] text-slate-500">
-          AquaPulse SCADA · Smart Water Flow Monitoring &amp; Management System · Real-Time ESP32 USB Serial Integration
+          AquaPulse SCADA · Smart Water Flow Monitoring &amp; Management System · Direct ESP32 Web Serial USB
         </footer>
       </div>
     </div>

@@ -10,7 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import { Calendar, Database, Download, Droplets, RefreshCw } from 'lucide-react';
-import { api, apiUrl } from '../api';
+import { api } from '../api';
 import type { DailyRecord, HistorySummary, HourlyRecord } from '../types';
 
 type TabMode = 'hourly' | 'daily' | 'overall';
@@ -124,7 +124,7 @@ export function HistoryPage() {
             />
           </div>
           <div className="mt-1 text-[10px] text-slate-500">
-            Stored permanently in SQLite WAL database
+            Stored permanently in browser localStorage
           </div>
         </div>
       </div>
@@ -176,13 +176,14 @@ export function HistoryPage() {
             Refresh
           </button>
 
-          <a
-            href={apiUrl(`/api/history/export${selectedDate ? `?date=${selectedDate}` : ''}`)}
+          <button
+            type="button"
+            onClick={() => api.exportHistoryCsv(selectedDate || undefined)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
           >
             <Download className="h-3.5 w-3.5" />
             Export CSV
-          </a>
+          </button>
         </div>
       </div>
 
@@ -203,7 +204,7 @@ export function HistoryPage() {
                 : 'Overall Cumulative Consumption Summary'}
           </h3>
           <p className="text-xs text-slate-400">
-            Automatically persisted every hour in SQLite — retained across page refreshes and server restarts.
+            Automatically persisted every hour in your browser — retained across refreshes and restarts.
           </p>
         </div>
 

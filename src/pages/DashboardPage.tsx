@@ -21,6 +21,7 @@ interface DashboardPageProps {
   serial: SerialStatusInfo;
   chartPoints: LiveDataPoint[];
   latestAlerts: AlertRecord[];
+  onConnectUsb: () => void;
   onGoToSettings: () => void;
   onGoToHistory: () => void;
   onGoToAlerts: () => void;
@@ -31,6 +32,7 @@ export function DashboardPage({
   serial,
   chartPoints,
   latestAlerts,
+  onConnectUsb,
   onGoToSettings,
   onGoToHistory,
   onGoToAlerts,
@@ -49,7 +51,11 @@ export function DashboardPage({
   return (
     <div className="animate-fade-in space-y-6">
       {!telemetry.hardwareConnected && (
-        <EmptyHardwareState serial={serial} onGoToSettings={onGoToSettings} />
+        <EmptyHardwareState
+          serial={serial}
+          onConnectUsb={onConnectUsb}
+          onGoToSettings={onGoToSettings}
+        />
       )}
 
       {/* KPI Strip */}

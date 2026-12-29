@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Cpu,
   KeyRound,
-  RefreshCw,
   RotateCcw,
   Save,
   Send,
@@ -13,21 +12,28 @@ import {
   Volume2,
 } from 'lucide-react';
 import { api } from '../api';
-import type { AdminSettings, AdminUser, SerialPortOption, SerialStatusInfo } from '../types';
+import type { AdminSettings, AdminUser, SerialStatusInfo } from '../types';
 
 interface SettingsPageProps {
   user: AdminUser;
+  serial: SerialStatusInfo;
+  webSerialSupported: boolean;
+  onConnectUsb: (baudRate?: number) => Promise<void>;
+  onDisconnectUsb: () => Promise<void>;
   onSettingsChanged: () => void;
 }
 
-export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
+export function SettingsPage({
+  user,
+  serial,
+  webSerialSupported,
+  onConnectUsb,
+  onDisconnectUsb,
+  onSettingsChanged,
+}: SettingsPageProps) {
   const [settings, setSettings] = useState<AdminSettings | null>(null);
-  const [serialStatus, setSerialStatus] = useState<SerialStatusInfo | null>(null);
-  const [ports, setPorts] = useState<SerialPortOption[]>([]);
-  const [selectedPort, setSelectedPort] = useState('');
   const [baudRate, setBaudRate] = useState(115200);
 
-  // Editable form state
   const [m1Max, setM1Max] = useState('150');
   const [m2Max, setM2Max] = useState('150');
   const [m2Warn, setM2Warn] = useState('60');
@@ -39,7 +45,6 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
   const [fast2SmsKey, setFast2SmsKey] = useState('');
   const [cooldownMin, setCooldownMin] = useState('10');
 
-  // Password form
   const [currPass, setCurrPass] = useState('');
   const [newPass, setNewPass] = useState('');
 
@@ -48,11 +53,8 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
 
   const loadAll = useCallback(async () => {
     try {
-      const [sRes, pRes] = await Promise.all([api.getSettings(), api.getSerialPorts()]);
+      const sRes = await api.getSettings();
       setSettings(sRes.settings);
-      setSerialStatus(pRes.status);
-      setPorts(pRes.ports);
-
       setM1Max(String(sRes.settings.motor1_max_flow_lpm));
       setM2Max(String(sRes.settings.motor2_max_flow_lpm));
       setM2Warn(String(sRes.settings.motor2_warning_lpm));
@@ -63,7 +65,6 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
       setMobile(sRes.settings.sms_recipient_mobile);
       setCooldownMin(String(sRes.settings.sms_cooldown_minutes));
       setBaudRate(sRes.settings.serial_baud_rate);
-      setSelectedPort(pRes.status.portPath || sRes.settings.serial_port || pRes.ports[0]?.path || '');
     } catch (err) {
       setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to load settings' });
     }
@@ -98,8 +99,8 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
       setNotice({
         kind: 'ok',
         text: res.syncedToHardware
-          ? 'Settings saved permanently and synced to ESP32 over USB!'
-          : 'Settings saved permanently in SQLite. (Will sync to ESP32 when connected.)',
+          ? 'Settings saved and synced to ESP32 over USB Web Serial!'
+          : 'Settings saved permanently in browser storage. (Will sync to ESP32 when connected.)',
       });
       onSettingsChanged();
     } catch (err) {
@@ -110,18 +111,13 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
   };
 
   const handleConnect = async () => {
-    if (!selectedPort) {
-      setNotice({ kind: 'err', text: 'Select a COM / USB serial port first.' });
-      return;
-    }
     setBusy(true);
     setNotice(null);
     try {
-      const res = await api.connectSerial(selectedPort, baudRate);
-      setSerialStatus(res.status);
-      setNotice({ kind: 'ok', text: res.message });
+      await onConnectUsb(baudRate);
+      setNotice({ kind: 'ok', text: `Connected to ESP32 via Web Serial at ${baudRate} baud!` });
     } catch (err) {
-      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to open serial port' });
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Web Serial connection cancelled or failed' });
     } finally {
       setBusy(false);
     }
@@ -130,9 +126,8 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
   const handleDisconnect = async () => {
     setBusy(true);
     try {
-      const res = await api.disconnectSerial();
-      setSerialStatus(res.status);
-      setNotice({ kind: 'ok', text: 'ESP32 serial connection closed.' });
+      await onDisconnectUsb();
+      setNotice({ kind: 'ok', text: 'ESP32 USB connection closed.' });
     } finally {
       setBusy(false);
     }
@@ -171,7 +166,7 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
       const res = await api.sendTestSms(mobile.trim() || undefined);
       setNotice({
         kind: res.status === 'sent' ? 'ok' : 'err',
-        text: `Fast2SMS result: ${res.status.toUpperCase()} — ${res.providerResponse}`,
+        text: `Fast2SMS status: ${res.status.toUpperCase()} — ${res.providerResponse}`,
       });
     } catch (err) {
       setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'SMS test failed' });
@@ -200,7 +195,7 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
     <div className="animate-fade-in space-y-6">
       {user.must_change_password && (
         <div className="rounded-xl border border-amber-500/50 bg-amber-950/35 px-4 py-3 text-xs text-amber-200">
-          Security reminder: You are currently using the bootstrap admin password. Update it below before production deployment.
+          Security reminder: You are currently using the bootstrap admin password. Update it below.
         </div>
       )}
 
@@ -217,47 +212,35 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
         </div>
       )}
 
-      {/* ESP32 USB Serial Connection Panel */}
+      {/* ESP32 USB Web Serial Connection Panel */}
       <section className="panel-card rounded-2xl p-5 sm:p-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Usb className="h-5 w-5 text-cyan-400" />
-            <div>
-              <h2 className="text-base font-bold text-slate-100">ESP32 USB Serial Hardware Bridge</h2>
-              <p className="text-xs text-slate-400">
-                Select the USB COM port where your ESP32 microcontroller is connected.
-              </p>
-            </div>
+        <div className="mb-4 flex items-center gap-2.5">
+          <Usb className="h-5 w-5 text-cyan-400" />
+          <div>
+            <h2 className="text-base font-bold text-slate-100">ESP32 Direct USB Link (Web Serial API)</h2>
+            <p className="text-xs text-slate-400">
+              Connect your ESP32 directly from Chrome or Edge over USB — no local backend server required.
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadAll()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Rescan Ports
-          </button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="md:col-span-2">
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">Detected Serial Port</label>
-            <select
-              value={selectedPort}
-              onChange={(e) => setSelectedPort(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-[#080f1a] px-3 py-2.5 font-mono text-xs text-slate-100 focus:border-cyan-500/60 focus:outline-none"
-            >
-              {ports.length === 0 ? (
-                <option value="">No USB serial devices detected</option>
-              ) : (
-                ports.map((p) => (
-                  <option key={p.path} value={p.path}>
-                    {p.path} — {p.friendlyName} {p.likelyEsp32 ? '★ (ESP32 Candidate)' : ''}
-                  </option>
-                ))
-              )}
-            </select>
+          <div className="md:col-span-2 flex items-center gap-3 rounded-xl border border-slate-800 bg-[#080f1a] px-4 py-3 text-xs">
+            <Cpu className="h-4 w-4 text-cyan-400 shrink-0" />
+            <div>
+              <div className="font-semibold text-slate-200">
+                {serial.connected
+                  ? `Connected — ${serial.portPath ?? 'USB Serial'}`
+                  : webSerialSupported
+                    ? 'Ready — Browser Web Serial API Supported'
+                    : 'Not Supported — Open in Chrome or Edge Desktop'}
+              </div>
+              <div className="mt-0.5 text-slate-500">
+                Packets received: {serial.packetsReceived.toLocaleString()}
+              </div>
+            </div>
           </div>
+
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">Baud Rate</label>
             <select
@@ -274,61 +257,49 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <Cpu className="h-4 w-4 text-cyan-400" />
-            <span>
-              Status:{' '}
-              <strong className={serialStatus?.connected ? 'text-emerald-300' : 'text-slate-200'}>
-                {serialStatus?.connected ? `CONNECTED (${serialStatus.portPath})` : 'DISCONNECTED'}
-              </strong>
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {serialStatus?.connected ? (
-              <button
-                type="button"
-                onClick={() => void handleDisconnect()}
-                disabled={busy}
-                className="rounded-lg border border-red-500/40 bg-red-500/15 px-3.5 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/25"
-              >
-                Disconnect
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void handleConnect()}
-                disabled={busy || ports.length === 0}
-                className="rounded-lg border border-cyan-500/40 bg-cyan-500/20 px-3.5 py-2 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/30 disabled:opacity-50"
-              >
-                Connect ESP32
-              </button>
-            )}
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-800 pt-4">
+          {serial.connected ? (
             <button
               type="button"
-              onClick={() => void handleTestBuzzer()}
-              disabled={busy || !serialStatus?.connected}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+              onClick={() => void handleDisconnect()}
+              disabled={busy}
+              className="rounded-lg border border-red-500/40 bg-red-500/15 px-3.5 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/25"
             >
-              <Volume2 className="h-3.5 w-3.5" />
-              Test Buzzer
+              Disconnect USB
             </button>
+          ) : (
             <button
               type="button"
-              onClick={() => void handleResetTotals()}
-              disabled={busy || !serialStatus?.connected}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+              onClick={() => void handleConnect()}
+              disabled={busy || !webSerialSupported}
+              className="rounded-lg bg-gradient-to-r from-cyan-500 to-teal-500 px-4 py-2 text-xs font-bold text-slate-950 hover:brightness-110 disabled:opacity-40"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset ESP32 Totalizer
+              Connect ESP32 (USB)
             </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleTestBuzzer()}
+            disabled={busy || !serial.connected}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+          >
+            <Volume2 className="h-3.5 w-3.5" />
+            Test Buzzer
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleResetTotals()}
+            disabled={busy || !serial.connected}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset ESP32 Totalizer
+          </button>
         </div>
       </section>
 
       {/* Main Thresholds & Fast2SMS Configuration Form */}
       <form onSubmit={(e) => void handleSaveSettings(e)} className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        {/* Motor & Alarm Thresholds */}
         <section className="panel-card rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-2.5">
             <BellRing className="h-5 w-5 text-amber-400" />
@@ -406,7 +377,6 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
           </div>
         </section>
 
-        {/* Fast2SMS Mobile Alert Configuration */}
         <section className="panel-card rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -414,7 +384,7 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
               <div>
                 <h2 className="text-base font-bold text-slate-100">Fast2SMS Mobile Alerts (India)</h2>
                 <p className="text-xs text-slate-400">
-                  Sends real SMS via Fast2SMS BulkV2 when Motor 2 reaches ≤ {m2Warn} L/min.
+                  Stores admin mobile &amp; Fast2SMS key for Motor 2 ≤ {m2Warn} L/min alerts.
                 </p>
               </div>
             </div>
@@ -476,7 +446,11 @@ export function SettingsPage({ user, onSettingsChanged }: SettingsPageProps) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <p className="rounded-lg border border-slate-800 bg-[#080f1a]/70 px-3 py-2 text-[11px] text-slate-400">
+            Note: In frontend-only deployments, browser CORS rules may block direct Fast2SMS HTTP calls. Any carrier/CORS result is logged honestly in Warning &amp; Alarms → Fast2SMS Delivery Audit Log.
+          </p>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <button
               type="button"
               onClick={() => void handleTestSms()}

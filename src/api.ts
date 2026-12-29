@@ -1,0 +1,142 @@
+import {
+  acknowledgeAlert as storeAckAlert,
+  changeAdminPassword,
+  dispatchSmsAlert,
+  exportHourlyCsv,
+  getAlerts as storeGetAlerts,
+  getDailyRecords,
+  getHistorySummary as storeGetHistorySummary,
+  getHourlyRecords,
+  getPublicSettings,
+  getRecentSamples as storeGetRecentSamples,
+  getSessionUser,
+  getSmsLogs as storeGetSmsLogs,
+  loginAdmin,
+  logoutAdmin,
+  updateSettings as storeUpdateSettings,
+} from './services/localStore';
+import { webSerialClient } from './services/webSerial';
+import type {
+  AdminSettings,
+  AdminUser,
+  AlertRecord,
+  DailyRecord,
+  HistorySummary,
+  HourlyRecord,
+  SerialPortOption,
+  SerialStatusInfo,
+  SmsLogRecord,
+  TelemetrySample,
+} from './types';
+
+function getCurrentSerialStatus(): SerialStatusInfo {
+  const s = getPublicSettings();
+  return {
+    connected: webSerialClient.isConnected(),
+    portPath: webSerialClient.isConnected() ? 'USB (Web Serial)' : null,
+    baudRate: s.serial_baud_rate,
+    autoConnect: false,
+    lastError: null,
+    lastPacketAt: null,
+    packetsReceived: 0,
+  };
+}
+
+export const api = {
+  getRecentSamples: async (limit = 60): Promise<{ samples: TelemetrySample[] }> => ({
+    samples: storeGetRecentSamples(limit),
+  }),
+
+  getHistoryHourly: async (date?: string, limit = 168): Promise<{ records: HourlyRecord[] }> => ({
+    records: getHourlyRecords(date, limit),
+  }),
+
+  getHistoryDaily: async (days = 30): Promise<{ records: DailyRecord[] }> => ({
+    records: getDailyRecords(days),
+  }),
+
+  getHistorySummary: async (): Promise<HistorySummary> => storeGetHistorySummary(),
+
+  exportHistoryCsv: (date?: string) => exportHourlyCsv(date),
+
+  getAlerts: async (severity?: string, limit = 100): Promise<{ alerts: AlertRecord[]; unacknowledgedCount: number }> =>
+    storeGetAlerts(severity, limit),
+
+  acknowledgeAlert: async (id: number): Promise<{ alert: AlertRecord }> => {
+    const user = getSessionUser();
+    const updated = storeAckAlert(id, user?.username ?? 'admin');
+    if (!updated) throw new Error('Alert not found');
+    return { alert: updated };
+  },
+
+  getSmsLogs: async (limit = 50): Promise<{ logs: SmsLogRecord[] }> => ({
+    logs: storeGetSmsLogs(limit),
+  }),
+
+  getCurrentUser: async (): Promise<{ authenticated: boolean; user: AdminUser | null }> => {
+    const user = getSessionUser();
+    return { authenticated: Boolean(user), user };
+  },
+
+  login: async (username: string, password: string): Promise<{ token: string; user: AdminUser }> => {
+    const user = await loginAdmin(username, password);
+    return { token: 'local-session', user };
+  },
+
+  logout: async (): Promise<{ ok: boolean }> => {
+    logoutAdmin();
+    return { ok: true };
+  },
+
+  changePassword: async (currentPassword: string, newPassword: string): Promise<{ ok: boolean; message: string }> => {
+    await changeAdminPassword(currentPassword, newPassword);
+    return { ok: true, message: 'Administrator password updated.' };
+  },
+
+  getSettings: async (): Promise<{ settings: AdminSettings; serial: SerialStatusInfo }> => ({
+    settings: getPublicSettings(),
+    serial: getCurrentSerialStatus(),
+  }),
+
+  updateSettings: async (
+    payload: Record<string, unknown>
+  ): Promise<{ settings: AdminSettings; syncedToHardware: boolean }> => {
+    const settings = storeUpdateSettings(payload);
+    const syncedToHardware = await webSerialClient.sendCommand({
+      cmd: 'config',
+      m1_max: settings.motor1_max_flow_lpm,
+      m2_max: settings.motor2_max_flow_lpm,
+      m2_warn: settings.motor2_warning_lpm,
+      m2_crit: settings.motor2_critical_lpm,
+      hyst: settings.motor2_hysteresis_lpm,
+    });
+    return { settings, syncedToHardware };
+  },
+
+  getSerialPorts: async (): Promise<{ ports: SerialPortOption[]; status: SerialStatusInfo }> => ({
+    ports: [],
+    status: getCurrentSerialStatus(),
+  }),
+
+  testBuzzer: async (durationMs = 1500): Promise<{ ok: boolean; message: string }> => {
+    const sent = await webSerialClient.sendCommand({
+      cmd: 'buzz_test',
+      duration_ms: Math.min(10000, Math.max(200, durationMs)),
+    });
+    if (!sent) throw new Error('ESP32 is not connected over USB Web Serial. Connect your device first.');
+    return { ok: true, message: 'Buzzer test command sent to ESP32 over USB.' };
+  },
+
+  resetEsp32Totals: async (): Promise<{ ok: boolean; message: string }> => {
+    const sent = await webSerialClient.sendCommand({ cmd: 'reset_totals' });
+    if (!sent) throw new Error('ESP32 is not connected over USB Web Serial.');
+    return { ok: true, message: 'Reset command sent to ESP32 totalizer.' };
+  },
+
+  sendTestSms: async (mobile?: string) =>
+    dispatchSmsAlert({
+      message: `[WaterFlow Monitor] Test SMS alert at ${new Date().toLocaleTimeString('en-IN', { hour12: true })}.`,
+      recipientOverride: mobile,
+      forceSend: true,
+    }),
+};
