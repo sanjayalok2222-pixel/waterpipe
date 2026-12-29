@@ -24,6 +24,9 @@ export interface LiveTelemetryState {
   m1RelayOn?: boolean;
   m2RelayOn?: boolean;
   alarmMuted?: boolean;
+  gpm?: number | null;
+  vibEvents?: number | null;
+  singleSensorMode?: boolean;
   packetsReceived: number;
   lastUpdatedAt: string | null;
   currentHourLitres: {

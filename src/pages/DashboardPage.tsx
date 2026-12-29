@@ -112,7 +112,9 @@ export function DashboardPage({
             <span className="ml-1 text-xs font-medium text-slate-400">L/min</span>
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
-            Combined M1 + M2 live output
+            {telemetry.gpm !== null && telemetry.gpm !== undefined
+              ? `GPM: ${telemetry.gpm.toFixed(2)} · Vib Events: ${telemetry.vibEvents ?? 0}`
+              : 'Combined M1 + M2 live output'}
           </div>
         </div>
 
@@ -210,7 +212,11 @@ export function DashboardPage({
             <span className={telemetry.buzzerActive ? 'font-semibold text-amber-300' : 'text-slate-400'}>
               {telemetry.buzzerActive ? 'ACTIVE' : 'STANDBY'}
             </span>
-            {telemetry.deviceId ? ` · ${telemetry.deviceId}` : ''}
+            {telemetry.vibEvents !== null && telemetry.vibEvents !== undefined && (
+              <span className={telemetry.vibEvents > 0 ? 'ml-1 font-semibold text-amber-300' : 'ml-1'}>
+                · Vib: {telemetry.vibEvents}
+              </span>
+            )}
           </div>
         </div>
       </div>

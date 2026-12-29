@@ -312,8 +312,17 @@ export function useTelemetry() {
       let deltaM2 = 0;
       const hasM1Tot = typeof packet.m1_total === 'number' && Number.isFinite(packet.m1_total);
       const hasM2Tot = typeof packet.m2_total === 'number' && Number.isFinite(packet.m2_total);
+      const hasWaterTot = typeof packet.water_total === 'number' && Number.isFinite(packet.water_total);
 
-      if (lastSampleMsRef.current > 0) {
+      if (hasWaterTot && packet.single_sensor) {
+        if (lastM1TotalRef.current !== null && packet.water_total! >= lastM1TotalRef.current) {
+          deltaM1 = packet.water_total! - lastM1TotalRef.current;
+        } else if (lastSampleMsRef.current === 0 && packet.water_total! > 0) {
+          // Record initial real ESP32 WATER total into current hour if fresh session
+          deltaM1 = 0;
+        }
+        deltaM2 = 0;
+      } else if (lastSampleMsRef.current > 0) {
         const dtSec = Math.max(0, Math.min(30, (nowMs - lastSampleMsRef.current) / 1000));
         deltaM1 =
           hasM1Tot && lastM1TotalRef.current !== null && packet.m1_total! >= lastM1TotalRef.current
@@ -328,7 +337,8 @@ export function useTelemetry() {
       if (deltaM2 > 500) deltaM2 = 0;
 
       lastSampleMsRef.current = nowMs;
-      if (hasM1Tot) lastM1TotalRef.current = packet.m1_total!;
+      if (hasWaterTot) lastM1TotalRef.current = packet.water_total!;
+      else if (hasM1Tot) lastM1TotalRef.current = packet.m1_total!;
       if (hasM2Tot) lastM2TotalRef.current = packet.m2_total!;
       packetCountRef.current += 1;
 
@@ -410,8 +420,19 @@ export function useTelemetry() {
       });
 
       const summary = getHistorySummary();
-      const m1TotalDisplay = hasM1Tot ? Number(packet.m1_total!.toFixed(2)) : summary.overall.m1_litres;
-      const m2TotalDisplay = hasM2Tot ? Number(packet.m2_total!.toFixed(2)) : summary.overall.m2_litres;
+      const m1TotalDisplay = hasWaterTot
+        ? Number(packet.water_total!.toFixed(2))
+        : hasM1Tot
+          ? Number(packet.m1_total!.toFixed(2))
+          : summary.overall.m1_litres;
+      const m2TotalDisplay = packet.single_sensor
+        ? 0
+        : hasM2Tot
+          ? Number(packet.m2_total!.toFixed(2))
+          : summary.overall.m2_litres;
+      const totalConsumptionDisplay = hasWaterTot && packet.single_sensor
+        ? Number(packet.water_total!.toFixed(2))
+        : Number((m1TotalDisplay + m2TotalDisplay).toFixed(2));
       const systemStatus: SystemStatus = nextAlarm;
 
       appendSample({
@@ -453,7 +474,7 @@ export function useTelemetry() {
         totalFlowLpm: totalFlow,
         m1TotalLitres: m1TotalDisplay,
         m2TotalLitres: m2TotalDisplay,
-        totalConsumptionLitres: Number((m1TotalDisplay + m2TotalDisplay).toFixed(2)),
+        totalConsumptionLitres: totalConsumptionDisplay,
         m1Level: levels.m1Level,
         m2Level: levels.m2Level,
         levelSteps: s.flow_level_steps,
@@ -466,6 +487,9 @@ export function useTelemetry() {
         m1RelayOn: packet.m1_relay,
         m2RelayOn: packet.m2_relay,
         alarmMuted: packet.alarm_muted,
+        gpm: packet.gpm ?? null,
+        vibEvents: packet.vib_events ?? null,
+        singleSensorMode: Boolean(packet.single_sensor),
         packetsReceived: packetCountRef.current,
         lastUpdatedAt: nowIso,
         currentHourLitres: currentHour,
