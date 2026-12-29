@@ -7,12 +7,13 @@ import {
   LogOut,
   Settings,
   ShieldCheck,
+  Sliders,
   Usb,
   X,
 } from 'lucide-react';
 import type { AdminUser, SerialStatusInfo } from '../types';
 
-export type PageRoute = 'dashboard' | 'history' | 'alerts' | 'settings' | 'login';
+export type PageRoute = 'dashboard' | 'control' | 'history' | 'alerts' | 'settings' | 'login';
 
 interface SidebarProps {
   activePage: PageRoute;
@@ -46,6 +47,7 @@ export function Sidebar({
     requiresAdmin?: boolean;
   }> = [
     { id: 'dashboard', label: 'Live Dashboard', subtitle: 'Motors & Gauges', icon: Activity },
+    { id: 'control', label: 'Control Panel', subtitle: 'Relays · Buzzer · ESP32', icon: Sliders },
     { id: 'history', label: 'Water Consumption History', subtitle: 'Hourly · Daily · Total', icon: Clock3 },
     { id: 'alerts', label: 'Warning & Alarms', subtitle: 'Events & SMS Log', icon: Bell, badge: unackedCount },
     {

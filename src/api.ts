@@ -122,6 +122,48 @@ export const api = {
     status: getCurrentSerialStatus(),
   }),
 
+  setMotorRelay: async (motor: 1 | 2, state: boolean): Promise<{ ok: boolean; message: string }> => {
+    const wifiOk = await esp32WifiClient.sendMotorRelay(motor, state);
+    const usbOk = !wifiOk && (await webSerialClient.sendCommand({ cmd: 'motor', motor, state }));
+    if (!wifiOk && !usbOk) {
+      throw new Error('ESP32 is offline. Connect via Wi-Fi IP Address or USB Serial first.');
+    }
+    return {
+      ok: true,
+      message: `Motor ${motor} relay turned ${state ? 'ON' : 'OFF'} via ${wifiOk ? 'Wi-Fi IP' : 'USB Serial'}.`,
+    };
+  },
+
+  setAlarmMute: async (muted: boolean): Promise<{ ok: boolean; message: string }> => {
+    const wifiOk = await esp32WifiClient.sendMute(muted);
+    const usbOk = !wifiOk && (await webSerialClient.sendCommand({ cmd: 'mute', state: muted }));
+    if (!wifiOk && !usbOk) {
+      throw new Error('ESP32 is offline. Connect via Wi-Fi IP Address or USB Serial first.');
+    }
+    return {
+      ok: true,
+      message: muted ? 'ESP32 buzzer silenced.' : 'ESP32 buzzer unmuted.',
+    };
+  },
+
+  setRemoteAlarm: async (active: boolean, severity: 'WARNING' | 'CRITICAL' | 'NORMAL' = 'WARNING'): Promise<{ ok: boolean; message: string }> => {
+    const wifiOk = await esp32WifiClient.sendAlarm(active, severity);
+    const usbOk = !wifiOk && (await webSerialClient.sendCommand({ cmd: 'alarm', active, severity }));
+    if (!wifiOk && !usbOk) {
+      throw new Error('ESP32 is offline. Connect via Wi-Fi IP Address or USB Serial first.');
+    }
+    return {
+      ok: true,
+      message: active ? `Remote ${severity} alarm sent to ESP32.` : 'Remote alarm cleared on ESP32.',
+    };
+  },
+
+  clearBrowserHistory: (): void => {
+    window.localStorage.removeItem('aquapulse_hourly_v1');
+    window.localStorage.removeItem('aquapulse_samples_v1');
+    window.localStorage.removeItem('aquapulse_alerts_v1');
+  },
+
   testBuzzer: async (durationMs = 1500): Promise<{ ok: boolean; message: string }> => {
     const dur = Math.min(10000, Math.max(200, durationMs));
     const wifiOk = await esp32WifiClient.sendBuzzerTest(dur);

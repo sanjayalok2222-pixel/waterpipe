@@ -52,6 +52,9 @@
 #define FLOW_SENSOR_M1_PIN    27  // Motor 1 flow sensor signal (interrupt)
 #define FLOW_SENSOR_M2_PIN    26  // Motor 2 flow sensor signal (interrupt)
 #define BUZZER_PIN            25  // Active buzzer (+ pin or transistor base)
+#define MOTOR1_RELAY_PIN      32  // Motor 1 pump relay control output
+#define MOTOR2_RELAY_PIN      33  // Motor 2 pump relay control output
+#define RELAY_ACTIVE_LOW      false // Set true for active-LOW 5V relay modules
 #define STATUS_LED_PIN        2   // Onboard ESP32 blue LED
 
 // -------------------------------------------------------------------------

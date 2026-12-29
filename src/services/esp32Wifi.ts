@@ -234,6 +234,32 @@ class Esp32WifiClient {
     }
   }
 
+  public async sendMotorRelay(motor: 1 | 2, state: boolean): Promise<boolean> {
+    if (!this.baseUrl || !this.active) return false;
+    try {
+      const res = await fetch(`${this.baseUrl}/api/motor?m=${motor}&state=${state ? '1' : '0'}`, {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  public async sendMute(muted: boolean): Promise<boolean> {
+    if (!this.baseUrl || !this.active) return false;
+    try {
+      const res = await fetch(`${this.baseUrl}/api/mute?state=${muted ? '1' : '0'}`, {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
   public async sendAlarm(active: boolean, severity: string): Promise<boolean> {
     if (!this.baseUrl || !this.active) return false;
     try {

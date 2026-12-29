@@ -18,6 +18,8 @@ This guide covers wiring two water flow sensors, an I2C OLED (or 16×2 / 20×4 L
 | | SCL | `GPIO 22` | Hardware I2C SCL |
 | **Active Buzzer** | `+` (Long leg) | `GPIO 25` | Use NPN transistor (2N2222) if buzzer draws > 20mA |
 | | `−` (Short leg) | `GND` | Common ground |
+| **Motor 1 Pump Relay** | `IN` (Signal) | `GPIO 32` | Optional — switch `RELAY_ACTIVE_LOW` in `config.h` if needed |
+| **Motor 2 Pump Relay** | `IN` (Signal) | `GPIO 33` | Optional — switch `RELAY_ACTIVE_LOW` in `config.h` if needed |
 | **USB Connection** | Micro-USB / USB-C | Computer USB | Power + 115200 baud JSON telemetry |
 
 > **Safety Warning:** ESP32 GPIOs are **3.3V tolerant only**. Connecting a 5V flow sensor output directly to GPIO 26/27 can permanently damage your ESP32. Use a simple resistor divider on each signal line:

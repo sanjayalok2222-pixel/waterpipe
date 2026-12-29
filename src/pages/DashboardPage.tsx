@@ -2,12 +2,16 @@ import {
   AlertTriangle,
   ArrowDownRight,
   Bell,
+  BellOff,
   Clock3,
   Droplets,
   Gauge,
+  Power,
+  Sliders,
   Volume2,
   Waves,
 } from 'lucide-react';
+import { api } from '../api';
 import { EmptyHardwareState } from '../components/EmptyHardwareState';
 import { FlowGauge } from '../components/FlowGauge';
 import { LevelIndicator } from '../components/LevelIndicator';
@@ -26,6 +30,7 @@ interface DashboardPageProps {
   onConnectUsb: () => void;
   onDisconnectUsb: () => void;
   onGoToSettings: () => void;
+  onGoToControl: () => void;
   onGoToHistory: () => void;
   onGoToAlerts: () => void;
 }
@@ -40,6 +45,7 @@ export function DashboardPage({
   onConnectUsb,
   onDisconnectUsb,
   onGoToSettings,
+  onGoToControl,
   onGoToHistory,
   onGoToAlerts,
 }: DashboardPageProps) {
@@ -315,6 +321,64 @@ export function DashboardPage({
           </div>
         </section>
       </div>
+
+      {/* Quick Hardware Control Panel Strip */}
+      <section className="panel-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-3.5">
+        <div className="flex items-center gap-2.5 text-xs">
+          <Power className={`h-4 w-4 ${telemetry.hardwareConnected ? 'text-emerald-400' : 'text-slate-500'}`} />
+          <span className="font-semibold text-slate-200">Quick ESP32 Controls</span>
+          <span className="hidden text-slate-500 sm:inline">
+            {telemetry.hardwareConnected
+              ? `· Connected (${serial.mode === 'wifi' ? serial.portPath : 'USB'})`
+              : '· Connect ESP32 to operate relays & buzzer'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!telemetry.hardwareConnected}
+            onClick={() => void api.setMotorRelay(1, !(telemetry.m1RelayOn ?? true)).catch(() => {})}
+            className="rounded-lg border border-cyan-500/35 bg-cyan-500/12 px-3 py-1.5 text-[11px] font-semibold text-cyan-200 transition hover:bg-cyan-500/20 disabled:opacity-40"
+          >
+            M1 Relay: {telemetry.m1RelayOn === undefined ? '—' : telemetry.m1RelayOn ? 'ON' : 'OFF'}
+          </button>
+          <button
+            type="button"
+            disabled={!telemetry.hardwareConnected}
+            onClick={() => void api.setMotorRelay(2, !(telemetry.m2RelayOn ?? true)).catch(() => {})}
+            className="rounded-lg border border-teal-500/35 bg-teal-500/12 px-3 py-1.5 text-[11px] font-semibold text-teal-200 transition hover:bg-teal-500/20 disabled:opacity-40"
+          >
+            M2 Relay: {telemetry.m2RelayOn === undefined ? '—' : telemetry.m2RelayOn ? 'ON' : 'OFF'}
+          </button>
+          <button
+            type="button"
+            disabled={!telemetry.hardwareConnected}
+            onClick={() => void api.testBuzzer(1200).catch(() => {})}
+            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/12 px-3 py-1.5 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-40"
+          >
+            <Volume2 className="h-3.5 w-3.5" />
+            Buzz Test
+          </button>
+          <button
+            type="button"
+            disabled={!telemetry.hardwareConnected}
+            onClick={() => void api.setAlarmMute(!telemetry.alarmMuted).catch(() => {})}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-40"
+          >
+            <BellOff className="h-3.5 w-3.5" />
+            {telemetry.alarmMuted ? 'Unmute' : 'Silence'}
+          </button>
+          <button
+            type="button"
+            onClick={onGoToControl}
+            className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-[11px] font-semibold text-cyan-300 transition hover:bg-slate-700"
+          >
+            <Sliders className="h-3.5 w-3.5" />
+            Full Panel
+          </button>
+        </div>
+      </section>
 
       {/* Live Chart + Recent Alert Feed */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">

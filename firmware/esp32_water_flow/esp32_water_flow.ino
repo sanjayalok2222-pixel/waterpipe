@@ -1,30 +1,26 @@
 /*
  * =========================================================================
  * AquaPulse SCADA — Smart Water Flow Monitoring & Management System
- * ESP32 Dual-Motor Flow Firmware
- *   • Wi-Fi HTTP JSON Server (connect from web dashboard via IP address!)
- *   • SoftAP fallback hotspot (192.168.4.1) if router Wi-Fi is unset
- *   • USB Serial JSON Stream (115200 baud)
- *   • Physical OLED SSD1306 / 16x2 LCD / 20x4 LCD showing live flows + IP
- *   • Autonomous Buzzer Warning Alarm (Motor 2 <= 60 L/min)
+ * ESP32 Dual-Motor Flow Firmware (Wi-Fi IP Server + USB Serial + Relays)
  * =========================================================================
  *
- * Required Arduino Libraries (install via Arduino IDE Library Manager):
- *   1. ArduinoJson (by Benoit Blanchon) — v6 or v7
- *   If DISPLAY_TYPE == DISPLAY_OLED_SSD1306:
- *     2. Adafruit GFX Library
- *     3. Adafruit SSD1306
- *   If DISPLAY_TYPE == DISPLAY_LCD_16X2 or DISPLAY_LCD_20X4:
- *     2. LiquidCrystal I2C (by Frank de Brabander)
- *
- * Board: "ESP32 Dev Module" (espressif/arduino-esp32)
- * Wi-Fi Endpoints:
- *   GET  /            -> Live status page
- *   GET  /api/data    -> Real-time JSON packet (CORS + Private Network enabled)
+ * HTTP Control Endpoints (CORS + Private Network enabled):
+ *   GET  /                               -> Live HTML status page
+ *   GET  /api/data                       -> Full real-time JSON telemetry
+ *   GET  /api/motor?m=1&state=1          -> Control Motor 1/2 relay (0=OFF, 1=ON)
+ *   GET  /api/mute?state=1               -> Silence / unmute buzzer alarm
  *   GET  /api/alarm?active=1&severity=WARNING
- *   GET  /api/buzz?ms=1500
+ *   GET  /api/buzz?ms=1500               -> Pulse buzzer for testing
  *   GET  /api/config?m1_max=150&m2_max=150&m2_warn=60&m2_crit=20&hyst=3
- *   GET  /api/reset
+ *   GET  /api/reset                      -> Reset pulse & litre totalizers
+ *
+ * USB Serial JSON Commands (115200 baud):
+ *   {"cmd":"motor","motor":1,"state":true}
+ *   {"cmd":"mute","state":true}
+ *   {"cmd":"alarm","active":true,"severity":"WARNING"}
+ *   {"cmd":"buzz_test","duration_ms":1500}
+ *   {"cmd":"config","m1_max":150,"m2_max":150,"m2_warn":60,"m2_crit":20,"hyst":3}
+ *   {"cmd":"reset_totals"}
  */
 
 #include <Arduino.h>
@@ -51,65 +47,74 @@ String deviceIpStr = "0.0.0.0";
 bool wifiConnected = false;
 bool apModeActive  = false;
 
-// Volatile pulse counters incremented inside hardware ISRs
 volatile unsigned long m1PulseCount = 0;
 volatile unsigned long m2PulseCount = 0;
 
-// Cumulative counters
 unsigned long m1TotalPulses = 0;
 unsigned long m2TotalPulses = 0;
 float m1TotalLitres = 0.0f;
 float m2TotalLitres = 0.0f;
 
-// Live flow rates (L/min)
 float m1FlowLpm = 0.0f;
 float m2FlowLpm = 0.0f;
 
-// Dynamic thresholds (can be updated live via USB or HTTP /api/config)
-float m1MaxLpm      = DEFAULT_M1_MAX_LPM;
-float m2MaxLpm      = DEFAULT_M2_MAX_LPM;
-float m2WarnLpm     = DEFAULT_M2_WARNING_LPM;
-float m2CritLpm     = DEFAULT_M2_CRITICAL_LPM;
-float m2HystLpm     = DEFAULT_M2_HYSTERESIS_LPM;
+// Pump relay states (default ON on boot so flow runs immediately when powered)
+bool m1RelayOn = true;
+bool m2RelayOn = true;
+
+// Dynamic thresholds
+float m1MaxLpm  = DEFAULT_M1_MAX_LPM;
+float m2MaxLpm  = DEFAULT_M2_MAX_LPM;
+float m2WarnLpm = DEFAULT_M2_WARNING_LPM;
+float m2CritLpm = DEFAULT_M2_CRITICAL_LPM;
+float m2HystLpm = DEFAULT_M2_HYSTERESIS_LPM;
 
 // Alarm & buzzer state
-bool localAlarmArmed    = ARM_ALARM_IMMEDIATELY;
-bool localAlarmActive   = false;
-bool remoteAlarmActive  = false;
-bool criticalAlarm      = false;
-bool buzzerOutputOn     = false;
-unsigned long buzzTestUntilMs = 0;
+bool localAlarmArmed   = ARM_ALARM_IMMEDIATELY;
+bool localAlarmActive  = false;
+bool remoteAlarmActive = false;
+bool buzzerMuted       = false;
+bool criticalAlarm     = false;
+bool buzzerOutputOn    = false;
+unsigned long buzzTestUntilMs  = 0;
 unsigned long lastBuzzToggleMs = 0;
 
-// Timing
 unsigned long lastReportMs = 0;
 String serialRxBuffer = "";
 bool displayReady = false;
 
-void IRAM_ATTR onMotor1Pulse() {
-  m1PulseCount++;
+void IRAM_ATTR onMotor1Pulse() { m1PulseCount++; }
+void IRAM_ATTR onMotor2Pulse() { m2PulseCount++; }
+
+void writeRelayPin(int pin, bool logicalOn) {
+  int level = RELAY_ACTIVE_LOW ? (logicalOn ? LOW : HIGH) : (logicalOn ? HIGH : LOW);
+  digitalWrite(pin, level);
 }
 
-void IRAM_ATTR onMotor2Pulse() {
-  m2PulseCount++;
+void applyRelays() {
+  writeRelayPin(MOTOR1_RELAY_PIN, m1RelayOn);
+  writeRelayPin(MOTOR2_RELAY_PIN, m2RelayOn);
 }
 
 String buildTelemetryJson() {
-  StaticJsonDocument<384> doc;
-  doc["device"]    = DEVICE_ID;
-  doc["fw"]        = FIRMWARE_VERSION;
-  doc["ip"]        = deviceIpStr;
-  doc["wifi"]      = wifiConnected ? "STA" : (apModeActive ? "AP" : "OFF");
-  doc["m1_flow"]   = serialized(String(m1FlowLpm, 2));
-  doc["m2_flow"]   = serialized(String(m2FlowLpm, 2));
-  doc["m1_total"]  = serialized(String(m1TotalLitres, 3));
-  doc["m2_total"]  = serialized(String(m2TotalLitres, 3));
-  doc["m1_pulses"] = m1TotalPulses;
-  doc["m2_pulses"] = m2TotalPulses;
-  doc["alarm"]     = (localAlarmActive || remoteAlarmActive);
-  doc["severity"]  = (localAlarmActive || remoteAlarmActive) ? (criticalAlarm ? "CRITICAL" : "WARNING") : "NORMAL";
-  doc["buzzer"]    = buzzerOutputOn;
-  doc["uptime"]    = millis() / 1000UL;
+  StaticJsonDocument<448> doc;
+  doc["device"]       = DEVICE_ID;
+  doc["fw"]           = FIRMWARE_VERSION;
+  doc["ip"]           = deviceIpStr;
+  doc["wifi"]         = wifiConnected ? "STA" : (apModeActive ? "AP" : "OFF");
+  doc["m1_flow"]      = serialized(String(m1FlowLpm, 2));
+  doc["m2_flow"]      = serialized(String(m2FlowLpm, 2));
+  doc["m1_total"]     = serialized(String(m1TotalLitres, 3));
+  doc["m2_total"]     = serialized(String(m2TotalLitres, 3));
+  doc["m1_pulses"]    = m1TotalPulses;
+  doc["m2_pulses"]    = m2TotalPulses;
+  doc["m1_relay"]     = m1RelayOn;
+  doc["m2_relay"]     = m2RelayOn;
+  doc["alarm"]        = (localAlarmActive || remoteAlarmActive);
+  doc["alarm_muted"]  = buzzerMuted;
+  doc["severity"]     = (localAlarmActive || remoteAlarmActive) ? (criticalAlarm ? "CRITICAL" : "WARNING") : "NORMAL";
+  doc["buzzer"]       = buzzerOutputOn;
+  doc["uptime"]       = millis() / 1000UL;
 
   String out;
   serializeJson(doc, out);
@@ -133,12 +138,12 @@ void handleRoot() {
   addCorsHeaders();
   String html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><title>AquaPulse ESP32</title></head>"
                 "<body style='font-family:sans-serif;background:#08101c;color:#e2e8f0;padding:24px'>"
-                "<h2>AquaPulse ESP32 Water Flow Node</h2>"
-                "<p><b>IP Address:</b> " + deviceIpStr + "</p>"
-                "<p><b>Motor 1:</b> " + String(m1FlowLpm, 1) + " L/min</p>"
-                "<p><b>Motor 2:</b> " + String(m2FlowLpm, 1) + " L/min</p>"
-                "<p><b>Alarm:</b> " + String((localAlarmActive || remoteAlarmActive) ? "ACTIVE (M2 LOW)" : "NORMAL") + "</p>"
-                "<p><a style='color:#22d3ee' href='/api/data'>View JSON (/api/data)</a></p>"
+                "<h2>AquaPulse ESP32 Control Node</h2>"
+                "<p><b>IP:</b> " + deviceIpStr + "</p>"
+                "<p><b>Motor 1:</b> " + String(m1FlowLpm, 1) + " L/min (" + String(m1RelayOn ? "ON" : "OFF") + ")</p>"
+                "<p><b>Motor 2:</b> " + String(m2FlowLpm, 1) + " L/min (" + String(m2RelayOn ? "ON" : "OFF") + ")</p>"
+                "<p><b>Alarm:</b> " + String((localAlarmActive || remoteAlarmActive) ? (buzzerMuted ? "ACTIVE (MUTED)" : "ACTIVE") : "NORMAL") + "</p>"
+                "<p><a style='color:#22d3ee' href='/api/data'>/api/data JSON</a></p>"
                 "</body></html>";
   httpServer.send(200, "text/html", html);
 }
@@ -148,16 +153,46 @@ void handleApiData() {
   httpServer.send(200, "application/json", buildTelemetryJson());
 }
 
+void handleApiMotor() {
+  addCorsHeaders();
+  int motor = httpServer.hasArg("m") ? httpServer.arg("m").toInt() : 0;
+  String st = httpServer.hasArg("state") ? httpServer.arg("state") : "";
+  bool on = (st == "1" || st == "true" || st == "ON" || st == "on");
+
+  if (motor == 1) {
+    m1RelayOn = on;
+  } else if (motor == 2) {
+    m2RelayOn = on;
+  }
+  applyRelays();
+  httpServer.send(200, "application/json", buildTelemetryJson());
+}
+
+void handleApiMute() {
+  addCorsHeaders();
+  if (httpServer.hasArg("state")) {
+    String st = httpServer.arg("state");
+    buzzerMuted = (st == "1" || st == "true" || st == "ON" || st == "on");
+  } else {
+    buzzerMuted = !buzzerMuted;
+  }
+  httpServer.send(200, "application/json", buildTelemetryJson());
+}
+
 void handleApiAlarm() {
   addCorsHeaders();
   if (httpServer.hasArg("active")) {
     String a = httpServer.arg("active");
-    remoteAlarmActive = (a == "1" || a == "true" || a == "ON");
+    remoteAlarmActive = (a == "1" || a == "true" || a == "ON" || a == "on");
+    if (!remoteAlarmActive) {
+      buzzerMuted = false;
+      criticalAlarm = false;
+    }
   }
-  if (httpServer.hasArg("severity") && httpServer.arg("severity") == "CRITICAL") {
-    criticalAlarm = true;
+  if (httpServer.hasArg("severity")) {
+    criticalAlarm = (httpServer.arg("severity") == "CRITICAL");
   }
-  httpServer.send(200, "application/json", String("{\"ok\":true,\"alarm\":") + (remoteAlarmActive ? "true" : "false") + "}");
+  httpServer.send(200, "application/json", buildTelemetryJson());
 }
 
 void handleApiBuzz() {
@@ -207,18 +242,21 @@ void initWifiAndServer() {
     }
   }
 
-  // Fallback to SoftAP hotspot if router Wi-Fi is unset or failed
   if (!wifiConnected) {
     WiFi.mode(WIFI_AP);
     WiFi.softAP(AP_SSID, AP_PASSWORD);
     apModeActive = true;
-    deviceIpStr = WiFi.softAPIP().toString(); // 192.168.4.1
+    deviceIpStr = WiFi.softAPIP().toString();
   }
 
   httpServer.on("/", HTTP_GET, handleRoot);
   httpServer.on("/api/data", HTTP_GET, handleApiData);
   httpServer.on("/data", HTTP_GET, handleApiData);
   httpServer.on("/status", HTTP_GET, handleApiData);
+  httpServer.on("/api/motor", HTTP_GET, handleApiMotor);
+  httpServer.on("/api/motor", HTTP_POST, handleApiMotor);
+  httpServer.on("/api/mute", HTTP_GET, handleApiMute);
+  httpServer.on("/api/mute", HTTP_POST, handleApiMute);
   httpServer.on("/api/alarm", HTTP_GET, handleApiAlarm);
   httpServer.on("/api/alarm", HTTP_POST, handleApiAlarm);
   httpServer.on("/api/buzz", HTTP_GET, handleApiBuzz);
@@ -227,12 +265,6 @@ void initWifiAndServer() {
   httpServer.on("/api/config", HTTP_POST, handleApiConfig);
   httpServer.on("/api/reset", HTTP_GET, handleApiReset);
   httpServer.on("/api/reset", HTTP_POST, handleApiReset);
-
-  httpServer.on("/api/data", HTTP_OPTIONS, handleOptions);
-  httpServer.on("/api/alarm", HTTP_OPTIONS, handleOptions);
-  httpServer.on("/api/buzz", HTTP_OPTIONS, handleOptions);
-  httpServer.on("/api/config", HTTP_OPTIONS, handleOptions);
-  httpServer.on("/api/reset", HTTP_OPTIONS, handleOptions);
   httpServer.onNotFound(handleOptions);
 
   httpServer.begin();
@@ -282,96 +314,60 @@ void renderDisplay() {
 
 #if DISPLAY_TYPE == DISPLAY_OLED_SSD1306
   display.clearDisplay();
-
   if (anyAlarm) {
-    // High-contrast inverted WARNING / CRITICAL header
     display.fillRect(0, 0, 128, 15, SSD1306_WHITE);
     display.setTextColor(SSD1306_BLACK);
     display.setTextSize(1);
     display.setCursor(criticalAlarm ? 16 : 22, 4);
     display.println(criticalAlarm ? "!! CRITICAL !!" : "!! WARNING !!");
-
     display.setTextColor(SSD1306_WHITE);
     display.setCursor(0, 19);
-    display.print("M2 LOW: ");
-    display.print(m2FlowLpm, 1);
-    display.println(" L/min");
-
+    display.print("M2 LOW: "); display.print(m2FlowLpm, 1); display.println(" L/m");
     display.setCursor(0, 31);
-    display.print("M1: ");
-    display.print(m1FlowLpm, 1);
-    display.println(" L/min");
-
+    display.print("M1:"); display.print(m1FlowLpm, 1); display.print(m1RelayOn ? " ON" : " OFF");
     display.setCursor(0, 43);
-    display.print("BUZZER ON <= ");
-    display.println(criticalAlarm ? m2CritLpm : m2WarnLpm, 0);
-
+    display.print(buzzerMuted ? "BUZZER MUTED" : "BUZZER ACTIVE");
     display.setCursor(0, 55);
-    display.print("IP:");
-    display.print(deviceIpStr);
+    display.print("IP:"); display.print(deviceIpStr);
   } else {
     display.setTextColor(SSD1306_WHITE);
     display.setTextSize(1);
     display.setCursor(0, 0);
     display.print("WATER FLOW  [NORMAL]");
     display.drawLine(0, 10, 128, 10, SSD1306_WHITE);
-
     display.setCursor(0, 15);
-    display.print("M1: ");
-    display.print(m1FlowLpm, 1);
-    display.println(" L/min");
-
+    display.print("M1:"); display.print(m1FlowLpm, 1); display.print(m1RelayOn ? "L [ON]" : "L [OFF]");
     display.setCursor(0, 27);
-    display.print("M2: ");
-    display.print(m2FlowLpm, 1);
-    display.println(" L/min");
-
+    display.print("M2:"); display.print(m2FlowLpm, 1); display.print(m2RelayOn ? "L [ON]" : "L [OFF]");
     display.setCursor(0, 40);
-    display.print("TOT: ");
-    display.print(m1TotalLitres + m2TotalLitres, 1);
-    display.println(" L");
-
+    display.print("TOT: "); display.print(m1TotalLitres + m2TotalLitres, 1); display.println(" L");
     display.setCursor(0, 54);
-    display.print("IP:");
-    display.print(deviceIpStr);
+    display.print("IP:"); display.print(deviceIpStr);
   }
-
   display.display();
-
 #elif DISPLAY_TYPE == DISPLAY_LCD_16X2
   lcd.clear();
   if (anyAlarm) {
     lcd.setCursor(0, 0);
     lcd.print(criticalAlarm ? "CRIT! M2 LOW!" : "WARN! M2 LOW!");
     lcd.setCursor(0, 1);
-    lcd.print("M2:");
-    lcd.print(m2FlowLpm, 1);
-    lcd.print(" BUZ:ON");
+    lcd.print("M2:"); lcd.print(m2FlowLpm, 1); lcd.print(buzzerMuted ? " MUTE" : " BUZ");
   } else {
     lcd.setCursor(0, 0);
-    lcd.print("M1:");
-    lcd.print(m1FlowLpm, 1);
-    lcd.print(" M2:");
-    lcd.print(m2FlowLpm, 1);
+    lcd.print("M1:"); lcd.print(m1FlowLpm, 1); lcd.print(" M2:"); lcd.print(m2FlowLpm, 1);
     lcd.setCursor(0, 1);
     lcd.print(deviceIpStr);
   }
-
 #elif DISPLAY_TYPE == DISPLAY_LCD_20X4
   lcd.clear();
   lcd.setCursor(0, 0);
   lcd.print(anyAlarm ? (criticalAlarm ? "!! CRITICAL ALARM !!" : "!! WARNING ALARM !!") : "AquaPulse  [NORMAL]");
   lcd.setCursor(0, 1);
-  lcd.print("M1: ");
-  lcd.print(m1FlowLpm, 1);
-  lcd.print(" L/min");
+  lcd.print("M1:"); lcd.print(m1FlowLpm, 1); lcd.print(m1RelayOn ? " L/m ON" : " L/m OFF");
   lcd.setCursor(0, 2);
-  lcd.print("M2: ");
-  lcd.print(m2FlowLpm, 1);
-  lcd.print(anyAlarm ? " LOW!" : " L/min");
+  lcd.print("M2:"); lcd.print(m2FlowLpm, 1); lcd.print(m2RelayOn ? " L/m ON" : " L/m OFF");
   lcd.setCursor(0, 3);
-  lcd.print("IP: ");
-  lcd.print(deviceIpStr);
+  lcd.print("IP: "); lcd.print(deviceIpStr);
 #endif
 }
 
@@ -386,7 +382,7 @@ void updateBuzzer() {
     return;
   }
 
-  if (anyAlarm) {
+  if (anyAlarm && !buzzerMuted) {
     unsigned long interval = criticalAlarm ? 180UL : 450UL;
     if (now - lastBuzzToggleMs >= interval) {
       lastBuzzToggleMs = now;
@@ -418,6 +414,7 @@ void evaluateLocalAlarm() {
   } else if (m2FlowLpm > m2WarnLpm + m2HystLpm) {
     localAlarmActive = false;
     criticalAlarm = false;
+    buzzerMuted = false;
   }
 }
 
@@ -432,14 +429,23 @@ void sendAck(const char* cmdName, const char* statusMsg) {
 
 void handleIncomingCommand(const String& jsonLine) {
   StaticJsonDocument<256> doc;
-  DeserializationError err = deserializeJson(doc, jsonLine);
-  if (err) return;
+  if (deserializeJson(doc, jsonLine)) return;
 
   const char* cmd = doc["cmd"] | "";
-  if (strcmp(cmd, "alarm") == 0) {
+  if (strcmp(cmd, "motor") == 0) {
+    int m = doc["motor"] | 0;
+    bool state = doc["state"] | true;
+    if (m == 1) m1RelayOn = state;
+    if (m == 2) m2RelayOn = state;
+    applyRelays();
+    sendAck("motor", state ? "ON" : "OFF");
+  } else if (strcmp(cmd, "mute") == 0) {
+    buzzerMuted = doc["state"] | false;
+    sendAck("mute", buzzerMuted ? "MUTED" : "UNMUTED");
+  } else if (strcmp(cmd, "alarm") == 0) {
     remoteAlarmActive = doc["active"] | false;
-    const char* sev = doc["severity"] | "";
-    if (strcmp(sev, "CRITICAL") == 0) criticalAlarm = true;
+    if (!remoteAlarmActive) { buzzerMuted = false; criticalAlarm = false; }
+    if (doc.containsKey("severity") && strcmp(doc["severity"] | "", "CRITICAL") == 0) criticalAlarm = true;
     sendAck("alarm", remoteAlarmActive ? "ON" : "OFF");
   } else if (strcmp(cmd, "buzz_test") == 0) {
     unsigned long dur = doc["duration_ms"] | 1500UL;
@@ -454,14 +460,8 @@ void handleIncomingCommand(const String& jsonLine) {
     if (doc.containsKey("hyst")) m2HystLpm = doc["hyst"].as<float>();
     sendAck("config", "UPDATED");
   } else if (strcmp(cmd, "reset_totals") == 0) {
-    noInterrupts();
-    m1PulseCount = 0;
-    m2PulseCount = 0;
-    interrupts();
-    m1TotalPulses = 0;
-    m2TotalPulses = 0;
-    m1TotalLitres = 0.0f;
-    m2TotalLitres = 0.0f;
+    noInterrupts(); m1PulseCount = 0; m2PulseCount = 0; interrupts();
+    m1TotalPulses = 0; m2TotalPulses = 0; m1TotalLitres = 0.0f; m2TotalLitres = 0.0f;
     sendAck("reset_totals", "RESET");
   }
 }
@@ -487,12 +487,14 @@ void setup() {
 
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(STATUS_LED_PIN, OUTPUT);
+  pinMode(MOTOR1_RELAY_PIN, OUTPUT);
+  pinMode(MOTOR2_RELAY_PIN, OUTPUT);
   digitalWrite(BUZZER_PIN, LOW);
   digitalWrite(STATUS_LED_PIN, LOW);
+  applyRelays();
 
   pinMode(FLOW_SENSOR_M1_PIN, INPUT_PULLUP);
   pinMode(FLOW_SENSOR_M2_PIN, INPUT_PULLUP);
-
   attachInterrupt(digitalPinToInterrupt(FLOW_SENSOR_M1_PIN), onMotor1Pulse, FALLING);
   attachInterrupt(digitalPinToInterrupt(FLOW_SENSOR_M2_PIN), onMotor2Pulse, FALLING);
 
@@ -546,8 +548,6 @@ void loop() {
 
     evaluateLocalAlarm();
     renderDisplay();
-
-    // Continue emitting JSON over USB Serial too
     Serial.println(buildTelemetryJson());
   }
 }

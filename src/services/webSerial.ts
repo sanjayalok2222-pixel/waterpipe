@@ -7,6 +7,9 @@ export interface Esp32Packet {
   m1_pulses?: number;
   m2_pulses?: number;
   alarm?: boolean;
+  alarm_muted?: boolean;
+  m1_relay?: boolean;
+  m2_relay?: boolean;
   buzzer?: boolean;
   uptime?: number;
   fw?: string;
@@ -122,6 +125,9 @@ export function parseEsp32Line(rawLine: string): Esp32Packet | null {
         m1_pulses: toFiniteNumber(obj.m1_pulses) ?? undefined,
         m2_pulses: toFiniteNumber(obj.m2_pulses) ?? undefined,
         alarm: typeof obj.alarm === 'boolean' ? obj.alarm : undefined,
+        alarm_muted: typeof obj.alarm_muted === 'boolean' ? obj.alarm_muted : undefined,
+        m1_relay: typeof obj.m1_relay === 'boolean' ? obj.m1_relay : undefined,
+        m2_relay: typeof obj.m2_relay === 'boolean' ? obj.m2_relay : undefined,
         buzzer: typeof obj.buzzer === 'boolean' ? obj.buzzer : undefined,
         uptime: toFiniteNumber(obj.uptime) ?? undefined,
       };

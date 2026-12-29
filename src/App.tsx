@@ -6,6 +6,7 @@ import { TopBar } from './components/TopBar';
 import { useTelemetry } from './hooks/useTelemetry';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AlertsPage } from './pages/AlertsPage';
+import { ControlPanelPage } from './pages/ControlPanelPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -15,6 +16,10 @@ const PAGE_META: Record<PageRoute, { title: string; subtitle: string }> = {
   dashboard: {
     title: 'Real-Time Water Flow Dashboard',
     subtitle: 'Connect ESP32 via Wi-Fi IP Address or USB Serial · live dual-motor alarm monitoring',
+  },
+  control: {
+    title: 'Hardware Control Panel',
+    subtitle: 'Live Motor 1/2 pump relays, ESP32 buzzer controls, threshold sync & raw diagnostics',
   },
   history: {
     title: 'Water Consumption History',
@@ -147,8 +152,24 @@ export function App() {
               onConnectUsb={handleQuickConnectUsb}
               onDisconnectUsb={handleQuickDisconnect}
               onGoToSettings={() => handleNavigate(user ? 'settings' : 'login')}
+              onGoToControl={() => handleNavigate('control')}
               onGoToHistory={() => handleNavigate('history')}
               onGoToAlerts={() => handleNavigate('alerts')}
+            />
+          )}
+
+          {activePage === 'control' && (
+            <ControlPanelPage
+              telemetry={telemetry}
+              serial={serial}
+              savedIp={savedIp}
+              webSerialSupported={webSerialSupported}
+              soundEnabled={soundEnabled}
+              onToggleSound={() => setSoundEnabled((prev) => !prev)}
+              onConnectWifi={connectWifi}
+              onConnectUsb={() => connectUsb()}
+              onDisconnect={disconnectUsb}
+              onSettingsChanged={refreshBootstrap}
             />
           )}
 

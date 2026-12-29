@@ -21,6 +21,9 @@ export interface LiveTelemetryState {
   motor2WarningLpm: number;
   motor2CriticalLpm: number;
   buzzerActive: boolean;
+  m1RelayOn?: boolean;
+  m2RelayOn?: boolean;
+  alarmMuted?: boolean;
   packetsReceived: number;
   lastUpdatedAt: string | null;
   currentHourLitres: {
