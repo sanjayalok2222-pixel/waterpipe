@@ -58,6 +58,7 @@ export function App() {
     connectWifi,
     connectUsb,
     disconnectUsb,
+    resetEsp32Usb,
     dismissToast,
     refreshAlerts,
     refreshBootstrap,
@@ -87,8 +88,8 @@ export function App() {
     }
   };
 
-  const handleQuickConnectUsb = () => {
-    void connectUsb().catch(() => {
+  const handleQuickConnectUsb = (baudRate?: number) => {
+    void connectUsb(baudRate).catch(() => {
       // error surfaced in serial.lastError banner
     });
   };
@@ -128,6 +129,7 @@ export function App() {
           serial={serial}
           soundEnabled={soundEnabled}
           onToggleSound={() => setSoundEnabled((prev) => !prev)}
+          onDisconnect={handleQuickDisconnect}
           unackedCount={unackedCount}
           onOpenMenu={() => setMobileMenuOpen(true)}
           onOpenAlerts={() => handleNavigate('alerts')}
@@ -150,6 +152,7 @@ export function App() {
               latestAlerts={latestAlerts}
               onConnectWifi={connectWifi}
               onConnectUsb={handleQuickConnectUsb}
+              onResetEsp32={() => void resetEsp32Usb()}
               onDisconnectUsb={handleQuickDisconnect}
               onGoToSettings={() => handleNavigate(user ? 'settings' : 'login')}
               onGoToControl={() => handleNavigate('control')}

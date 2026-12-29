@@ -27,7 +27,8 @@ interface DashboardPageProps {
   chartPoints: LiveDataPoint[];
   latestAlerts: AlertRecord[];
   onConnectWifi: (ip: string) => Promise<void>;
-  onConnectUsb: () => void;
+  onConnectUsb: (baudRate?: number) => void;
+  onResetEsp32?: () => void;
   onDisconnectUsb: () => void;
   onGoToSettings: () => void;
   onGoToControl: () => void;
@@ -43,6 +44,7 @@ export function DashboardPage({
   latestAlerts,
   onConnectWifi,
   onConnectUsb,
+  onResetEsp32,
   onDisconnectUsb,
   onGoToSettings,
   onGoToControl,
@@ -89,6 +91,7 @@ export function DashboardPage({
           savedIp={savedIp}
           onConnectWifi={onConnectWifi}
           onConnectUsb={onConnectUsb}
+          onResetEsp32={onResetEsp32}
           onDisconnect={onDisconnectUsb}
           onGoToSettings={onGoToSettings}
         />

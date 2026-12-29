@@ -11,6 +11,7 @@ interface TopBarProps {
   serial: SerialStatusInfo;
   soundEnabled: boolean;
   onToggleSound: () => void;
+  onDisconnect?: () => void;
   unackedCount: number;
   onOpenMenu: () => void;
   onOpenAlerts: () => void;
@@ -24,6 +25,7 @@ export function TopBar({
   serial,
   soundEnabled,
   onToggleSound,
+  onDisconnect,
   unackedCount,
   onOpenMenu,
   onOpenAlerts,
@@ -66,6 +68,18 @@ export function TopBar({
             <>
               <Radio className="h-3.5 w-3.5 text-amber-400 animate-pulse" />
               <span className="text-amber-300">Waiting Data</span>
+              <span className="font-mono text-[10px] text-amber-200/80">
+                ({serial.rxBytes ?? 0}B)
+              </span>
+              {onDisconnect && (
+                <button
+                  type="button"
+                  onClick={onDisconnect}
+                  className="ml-1 rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-red-200 hover:bg-red-500/35"
+                >
+                  Stop
+                </button>
+              )}
             </>
           ) : (
             <>

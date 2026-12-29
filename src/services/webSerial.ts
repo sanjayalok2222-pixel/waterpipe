@@ -400,6 +400,18 @@ class BrowserSerialClient {
     }
   }
 
+  public async pulseReset(): Promise<boolean> {
+    if (!this.port?.setSignals) return false;
+    try {
+      await this.port.setSignals({ dataTerminalReady: false, requestToSend: true });
+      await new Promise((r) => setTimeout(r, 120));
+      await this.port.setSignals({ dataTerminalReady: false, requestToSend: false });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   public async sendCommand(payload: Record<string, unknown>): Promise<boolean> {
     if (!this.port || !this.port.writable || this.port.writable.locked) return false;
     try {

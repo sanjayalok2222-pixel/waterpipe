@@ -532,6 +532,7 @@ export function useTelemetry() {
     connectWifi,
     connectUsb,
     disconnectUsb: disconnectAll,
+    resetEsp32Usb: () => webSerialClient.pulseReset(),
     dismissToast: () => setToastAlert(null),
     refreshAlerts,
     refreshBootstrap: refreshSettingsView,

@@ -179,8 +179,13 @@ export function Sidebar({
             <div className="mt-0.5 text-[10px] text-slate-500">
               {serial.mode === 'wifi'
                 ? `Wi-Fi IP · ${serial.latencyMs ?? '--'}ms · Pkts: ${serial.packetsReceived}`
-                : `Baud ${serial.baudRate} · Pkts: ${serial.packetsReceived}`}
+                : `Baud ${serial.baudRate} · Pkts: ${serial.packetsReceived} · RX: ${(serial.rxBytes ?? 0).toLocaleString()}B`}
             </div>
+            {serial.connected && (serial.lastRawLines?.length ?? 0) > 0 && serial.packetsReceived === 0 && (
+              <div className="mt-1.5 truncate rounded bg-black/50 px-1.5 py-0.5 font-mono text-[9px] text-amber-300" title={serial.lastRawLines?.slice(-1)[0]}>
+                RX: {serial.lastRawLines?.slice(-1)[0]}
+              </div>
+            )}
           </div>
 
           {user && (

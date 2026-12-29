@@ -6,7 +6,8 @@ interface EmptyHardwareStateProps {
   serial: SerialStatusInfo;
   savedIp: string;
   onConnectWifi: (ip: string) => Promise<void>;
-  onConnectUsb: () => void;
+  onConnectUsb: (baudRate?: number) => void;
+  onResetEsp32?: () => void;
   onDisconnect: () => void;
   onGoToSettings: () => void;
 }
@@ -16,10 +17,12 @@ export function EmptyHardwareState({
   savedIp,
   onConnectWifi,
   onConnectUsb,
+  onResetEsp32,
   onDisconnect,
   onGoToSettings,
 }: EmptyHardwareStateProps) {
   const [ipInput, setIpInput] = useState(savedIp || '192.168.4.1');
+  const [usbBaud, setUsbBaud] = useState(serial.baudRate || 115200);
   const [connecting, setConnecting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -87,18 +90,40 @@ export function EmptyHardwareState({
 
           <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
             {serial.connected && (
-              <button
-                type="button"
-                onClick={onDisconnect}
-                className="inline-flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/15 px-3.5 py-2 text-xs font-semibold text-red-200 transition hover:bg-red-500/25"
-              >
-                <Unplug className="h-3.5 w-3.5" />
-                Disconnect
-              </button>
+              <>
+                {serial.mode === 'usb' && onResetEsp32 && (
+                  <button
+                    type="button"
+                    onClick={onResetEsp32}
+                    className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+                  >
+                    Reset ESP32
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onDisconnect}
+                  className="inline-flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/15 px-3.5 py-2 text-xs font-semibold text-red-200 transition hover:bg-red-500/25"
+                >
+                  <Unplug className="h-3.5 w-3.5" />
+                  Disconnect
+                </button>
+              </>
             )}
+            <select
+              value={usbBaud}
+              onChange={(e) => setUsbBaud(Number(e.target.value))}
+              aria-label="USB baud rate"
+              className="rounded-lg border border-slate-700 bg-[#070d18] px-2.5 py-2 font-mono text-xs text-slate-200 focus:border-cyan-500/60 focus:outline-none"
+            >
+              <option value={115200}>115200</option>
+              <option value={9600}>9600</option>
+              <option value={57600}>57600</option>
+              <option value={230400}>230400</option>
+            </select>
             <button
               type="button"
-              onClick={onConnectUsb}
+              onClick={() => onConnectUsb(usbBaud)}
               className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
             >
               <Usb className="h-3.5 w-3.5 text-cyan-400" />
