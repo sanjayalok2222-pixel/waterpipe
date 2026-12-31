@@ -124,6 +124,7 @@ export function useTelemetry() {
   const [toastAlert, setToastAlert] = useState<AlertRecord | null>(null);
 
   const lastSampleMsRef = useRef(0);
+  const lastStorageWriteMsRef = useRef(0);
   const lastM1TotalRef = useRef<number | null>(null);
   const lastM2TotalRef = useRef<number | null>(null);
   const packetCountRef = useRef(0);
@@ -157,8 +158,8 @@ export function useTelemetry() {
       toggle = !toggle;
       document.title = toggle
         ? isCrit
-          ? '🚨 CRITICAL — M2 LOW FLOW!'
-          : '⚠️ WARNING — M2 LOW FLOW!'
+          ? '🚨 PIPE LEAKAGE! M2 CRITICAL!'
+          : '⚠️ PIPE LEAKAGE WARNING!'
         : baseTitle;
       if (toggle && soundEnabledRef.current) {
         playBeep(isCrit);
@@ -378,10 +379,10 @@ export function useTelemetry() {
           const created = appendAlert({
             motor: 'Motor 2',
             severity: nextAlarm,
-            event_type: nextAlarm === 'CRITICAL' ? 'MOTOR2_CRITICAL_LOW_FLOW' : 'MOTOR2_LOW_FLOW_WARNING',
+            event_type: nextAlarm === 'CRITICAL' ? 'MOTOR2_PIPE_LEAKAGE_CRITICAL' : 'MOTOR2_PIPE_LEAKAGE_WARNING',
             flow_rate_lpm: m2Flow,
             threshold_lpm: threshold,
-            message: `${nextAlarm}: Motor 2 flow dropped to ${m2Flow.toFixed(1)} L/min (≤ ${threshold} L/min). Buzzer ON.`,
+            message: `PIPE LEAKAGE DETECTED (${nextAlarm}): Motor 2 flow dropped to ${m2Flow.toFixed(1)} L/min (≤ ${threshold} L/min). Check pipeline immediately! Buzzer ON.`,
             buzzer_triggered: 1,
             sms_status: 'pending',
             acknowledged: 0,
@@ -397,7 +398,7 @@ export function useTelemetry() {
           if (nowMs - lastSmsMsRef.current >= cooldownMs || nextAlarm === 'CRITICAL') {
             lastSmsMsRef.current = nowMs;
             void dispatchTelegramAlert({
-              message: `⚠️ <b>WaterFlow ${nextAlarm}</b>\nMotor 2 reached <b>${m2Flow.toFixed(1)} L/min</b> (limit ≤ ${threshold} L/min).\nBuzzer: ON\nTime: ${new Date().toLocaleTimeString('en-IN', { hour12: true })}`,
+              message: `🚨 <b>PIPE LEAKAGE DETECTED! (${nextAlarm})</b>\nMotor 2 flow dropped to <b>${m2Flow.toFixed(1)} L/min</b> (limit ≤ ${threshold} L/min).\nPlease inspect the water pipe for leakage immediately.\nBuzzer: ON\nTime: ${new Date().toLocaleTimeString('en-IN', { hour12: true })}`,
               alertId: created.id,
             }).then(() => refreshAlerts());
           }
@@ -422,49 +423,51 @@ export function useTelemetry() {
         }
       }
 
-      const currentHour = recordHourlySample({
-        date: now,
-        deltaM1Litres: deltaM1,
-        deltaM2Litres: deltaM2,
-        m1FlowLpm: m1Flow,
-        m2FlowLpm: m2Flow,
-        alarmTriggered,
-      });
+      // Throttle localStorage history & sample writes to keep UI blazing fast (60fps)
+      const shouldPersist = alarmTriggered || nowMs - lastStorageWriteMsRef.current >= 3000;
+      let currentHour = getCurrentHourTotals();
+      let m1TotalDisplay = hasWaterTot ? Number(packet.water_total!.toFixed(2)) : hasM1Tot ? Number(packet.m1_total!.toFixed(2)) : 0;
+      let m2TotalDisplay = packet.single_sensor ? m1TotalDisplay : hasM2Tot ? Number(packet.m2_total!.toFixed(2)) : 0;
 
-      const summary = getHistorySummary();
-      const m1TotalDisplay = hasWaterTot
-        ? Number(packet.water_total!.toFixed(2))
-        : hasM1Tot
-          ? Number(packet.m1_total!.toFixed(2))
-          : summary.overall.m1_litres;
-      const m2TotalDisplay = packet.single_sensor
-        ? m1TotalDisplay
-        : hasM2Tot
-          ? Number(packet.m2_total!.toFixed(2))
-          : summary.overall.m2_litres;
+      if (shouldPersist) {
+        lastStorageWriteMsRef.current = nowMs;
+        currentHour = recordHourlySample({
+          date: now,
+          deltaM1Litres: deltaM1,
+          deltaM2Litres: deltaM2,
+          m1FlowLpm: m1Flow,
+          m2FlowLpm: m2Flow,
+          alarmTriggered,
+        });
+        if (!hasWaterTot && !hasM1Tot) {
+          const summary = getHistorySummary();
+          m1TotalDisplay = summary.overall.m1_litres;
+          if (!packet.single_sensor && !hasM2Tot) m2TotalDisplay = summary.overall.m2_litres;
+        }
+        appendSample({
+          id: packetCountRef.current,
+          device_id: deviceId,
+          m1_flow_lpm: m1Flow,
+          m2_flow_lpm: m2Flow,
+          total_flow_lpm: totalFlow,
+          m1_total_litres: m1TotalDisplay,
+          m2_total_litres: m2TotalDisplay,
+          m1_level: levels.m1Level,
+          m2_level: levels.m2Level,
+          system_status: nextAlarm,
+          buzzer_active: nextAlarm !== 'NORMAL' || packet.buzzer ? 1 : 0,
+          recorded_at: nowIso,
+        });
+      }
+
       const totalConsumptionDisplay = hasWaterTot && packet.single_sensor
         ? Number(packet.water_total!.toFixed(2))
         : Number((m1TotalDisplay + m2TotalDisplay).toFixed(2));
       const systemStatus: SystemStatus = nextAlarm;
 
-      appendSample({
-        id: packetCountRef.current,
-        device_id: deviceId,
-        m1_flow_lpm: m1Flow,
-        m2_flow_lpm: m2Flow,
-        total_flow_lpm: totalFlow,
-        m1_total_litres: m1TotalDisplay,
-        m2_total_litres: m2TotalDisplay,
-        m1_level: levels.m1Level,
-        m2_level: levels.m2Level,
-        system_status: systemStatus,
-        buzzer_active: nextAlarm !== 'NORMAL' || packet.buzzer ? 1 : 0,
-        recorded_at: nowIso,
-      });
-
       setChartPoints((prev) => {
         const next = [...prev, { time: formatTime(nowIso), m1Flow, m2Flow, totalFlow }];
-        return next.length > 60 ? next.slice(next.length - 60) : next;
+        return next.length > 40 ? next.slice(next.length - 40) : next;
       });
 
       setSerial((prev) => ({

@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { api } from './api';
 import { AlertBanner } from './components/AlertBanner';
 import { Sidebar, type PageRoute } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { useTelemetry } from './hooks/useTelemetry';
-import { AdminLoginPage } from './pages/AdminLoginPage';
-import { AlertsPage } from './pages/AlertsPage';
-import { ControlPanelPage } from './pages/ControlPanelPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { HistoryPage } from './pages/HistoryPage';
-import { SettingsPage } from './pages/SettingsPage';
 import type { AdminUser } from './types';
+
+// Lazy-load secondary pages so initial Dashboard loads super fast
+const AdminLoginPage = lazy(() => import('./pages/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage })));
+const AlertsPage = lazy(() => import('./pages/AlertsPage').then((m) => ({ default: m.AlertsPage })));
+const ControlPanelPage = lazy(() => import('./pages/ControlPanelPage').then((m) => ({ default: m.ControlPanelPage })));
+const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 const PAGE_META: Record<PageRoute, { title: string; subtitle: string }> = {
   dashboard: {
@@ -164,52 +166,60 @@ export function App() {
             />
           )}
 
-          {activePage === 'control' && (
-            <ControlPanelPage
-              telemetry={telemetry}
-              serial={serial}
-              savedIp={savedIp}
-              webSerialSupported={webSerialSupported}
-              soundEnabled={soundEnabled}
-              onToggleSound={() => setSoundEnabled((prev) => !prev)}
-              onConnectWifi={connectWifi}
-              onConnectUsb={() => connectUsb()}
-              onDisconnect={disconnectUsb}
-              onSettingsChanged={refreshBootstrap}
-            />
-          )}
+          <Suspense
+            fallback={
+              <div className="panel-card flex items-center justify-center rounded-2xl p-12 text-xs text-slate-400">
+                Loading view…
+              </div>
+            }
+          >
+            {activePage === 'control' && (
+              <ControlPanelPage
+                telemetry={telemetry}
+                serial={serial}
+                savedIp={savedIp}
+                webSerialSupported={webSerialSupported}
+                soundEnabled={soundEnabled}
+                onToggleSound={() => setSoundEnabled((prev) => !prev)}
+                onConnectWifi={connectWifi}
+                onConnectUsb={() => connectUsb()}
+                onDisconnect={disconnectUsb}
+                onSettingsChanged={refreshBootstrap}
+              />
+            )}
 
-          {activePage === 'history' && <HistoryPage />}
+            {activePage === 'history' && <HistoryPage />}
 
-          {activePage === 'alerts' && (
-            <AlertsPage
-              user={user}
-              onAlertAcknowledged={() => refreshAlerts()}
-              onGoToLogin={() => handleNavigate('login')}
-            />
-          )}
+            {activePage === 'alerts' && (
+              <AlertsPage
+                user={user}
+                onAlertAcknowledged={() => refreshAlerts()}
+                onGoToLogin={() => handleNavigate('login')}
+              />
+            )}
 
-          {activePage === 'login' && (
-            <AdminLoginPage
-              onSuccess={(loggedInUser) => {
-                setUser(loggedInUser);
-                setActivePage('settings');
-              }}
-            />
-          )}
+            {activePage === 'login' && (
+              <AdminLoginPage
+                onSuccess={(loggedInUser) => {
+                  setUser(loggedInUser);
+                  setActivePage('settings');
+                }}
+              />
+            )}
 
-          {activePage === 'settings' && user && (
-            <SettingsPage
-              user={user}
-              serial={serial}
-              savedIp={savedIp}
-              webSerialSupported={webSerialSupported}
-              onConnectWifi={connectWifi}
-              onConnectUsb={connectUsb}
-              onDisconnectUsb={disconnectUsb}
-              onSettingsChanged={refreshBootstrap}
-            />
-          )}
+            {activePage === 'settings' && user && (
+              <SettingsPage
+                user={user}
+                serial={serial}
+                savedIp={savedIp}
+                webSerialSupported={webSerialSupported}
+                onConnectWifi={connectWifi}
+                onConnectUsb={connectUsb}
+                onDisconnectUsb={disconnectUsb}
+                onSettingsChanged={refreshBootstrap}
+              />
+            )}
+          </Suspense>
         </main>
 
         <footer className="border-t border-slate-800/70 px-6 py-3 text-center text-[11px] text-slate-500">

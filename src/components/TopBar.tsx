@@ -40,7 +40,7 @@ export function TopBar({
   const isWaiting = serial.connected && !hardwareConnected;
 
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-slate-800/80 bg-[#080e18]/85 px-4 py-3.5 backdrop-blur-md sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-slate-800/80 bg-[#080e18]/95 px-4 py-3.5 sm:px-6 lg:px-8">
       <div className="flex items-center gap-3 min-w-0">
         <button
           onClick={onOpenMenu}

@@ -1,3 +1,5 @@
+import { memo } from 'react';
+
 interface LevelIndicatorProps {
   level: number | null;
   totalLevels: number;
@@ -11,7 +13,7 @@ interface LevelIndicatorProps {
  * Discrete 30-segment vertical LED-style flow level bar.
  * For Motor 2, backend strictly guarantees: m2Level = Math.max(0, m1Level - 5).
  */
-export function LevelIndicator({
+export const LevelIndicator = memo(function LevelIndicator({
   level,
   totalLevels,
   label,
@@ -26,20 +28,12 @@ export function LevelIndicator({
 
   const getSegmentColor = (segNum: number, isLit: boolean) => {
     if (!isLit) return 'bg-slate-800/75 border-slate-700/40';
-    if (status === 'CRITICAL') {
-      return 'bg-red-500 border-red-400/70 shadow-[0_0_8px_rgba(239,68,68,0.45)]';
-    }
-    if (status === 'WARNING') {
-      return 'bg-amber-400 border-amber-300/70 shadow-[0_0_8px_rgba(245,158,11,0.4)]';
-    }
+    if (status === 'CRITICAL') return 'bg-red-500 border-red-400/70';
+    if (status === 'WARNING') return 'bg-amber-400 border-amber-300/70';
     if (segNum >= safeTotal * 0.85) {
-      return accent === 'cyan'
-        ? 'bg-sky-400 border-sky-300/70 shadow-[0_0_8px_rgba(56,189,248,0.45)]'
-        : 'bg-teal-300 border-teal-200/70 shadow-[0_0_8px_rgba(94,234,212,0.45)]';
+      return accent === 'cyan' ? 'bg-sky-400 border-sky-300/70' : 'bg-teal-300 border-teal-200/70';
     }
-    return accent === 'cyan'
-      ? 'bg-cyan-500 border-cyan-400/60 shadow-[0_0_6px_rgba(6,182,212,0.3)]'
-      : 'bg-teal-500 border-teal-400/60 shadow-[0_0_6px_rgba(20,184,166,0.3)]';
+    return accent === 'cyan' ? 'bg-cyan-500 border-cyan-400/60' : 'bg-teal-500 border-teal-400/60';
   };
 
   return (
@@ -55,7 +49,7 @@ export function LevelIndicator({
             <div
               key={segNum}
               title={`Level ${segNum} / ${safeTotal}`}
-              className={`h-[4px] w-full rounded-[2px] border transition-all duration-300 ${getSegmentColor(segNum, isLit)}`}
+              className={`h-[4px] w-full rounded-[2px] border transition-colors duration-150 ${getSegmentColor(segNum, isLit)}`}
             />
           );
         })}
@@ -75,4 +69,4 @@ export function LevelIndicator({
       </div>
     </div>
   );
-}
+});

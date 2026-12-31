@@ -1,3 +1,5 @@
+import { memo } from 'react';
+
 interface FlowGaugeProps {
   value: number | null;
   max: number;
@@ -11,7 +13,7 @@ interface FlowGaugeProps {
 /**
  * Precision 240-degree industrial SVG radial flow gauge with optional warning threshold tick.
  */
-export function FlowGauge({
+export const FlowGauge = memo(function FlowGauge({
   value,
   max,
   label,
@@ -82,21 +84,9 @@ export function FlowGauge({
         }
       : null;
 
-  const gradId = `gauge-grad-${label.replace(/\s+/g, '-').toLowerCase()}`;
-
   return (
     <div className="relative flex flex-col items-center justify-center">
       <svg width={size} height={size - 16} viewBox={`0 0 ${size} ${size - 16}`} className="overflow-visible">
-        <defs>
-          <filter id={`${gradId}-glow`} x="-25%" y="-25%" width="150%" height="150%">
-            <feGaussianBlur stdDeviation="3.5" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
-
         {/* Background track */}
         <path
           d={describeArc(startAngle, startAngle + sweepAngle)}
@@ -136,8 +126,7 @@ export function FlowGauge({
             stroke={activeColor}
             strokeWidth={14}
             strokeLinecap="round"
-            filter={`url(#${gradId}-glow)`}
-            className="transition-all duration-500 ease-out"
+            className="transition-[stroke] duration-200"
           />
         )}
 
@@ -213,4 +202,4 @@ export function FlowGauge({
       </svg>
     </div>
   );
-}
+});

@@ -106,6 +106,7 @@
 }
 
 .site-warning-blink {
+  will-change: box-shadow;
   animation: siteWarningBlink 0.95s ease-in-out infinite;
 }
 
@@ -119,6 +120,7 @@
 }
 
 .site-critical-blink {
+  will-change: box-shadow;
   animation: siteCriticalBlink 0.55s ease-in-out infinite;
 }
 

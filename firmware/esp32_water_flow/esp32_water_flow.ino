@@ -346,11 +346,11 @@ void renderDisplay() {
     display.fillRect(0, 0, 128, 15, SSD1306_WHITE);
     display.setTextColor(SSD1306_BLACK);
     display.setTextSize(1);
-    display.setCursor(criticalAlarm ? 16 : 22, 4);
-    display.println(criticalAlarm ? "!! CRITICAL !!" : "!! WARNING !!");
+    display.setCursor(criticalAlarm ? 8 : 8, 4);
+    display.println("!! PIPE LEAKAGE !!");
     display.setTextColor(SSD1306_WHITE);
     display.setCursor(0, 19);
-    display.print("M2 LOW: "); display.print(m2FlowLpm, 1); display.println(" L/m");
+    display.print("M2 LEAK: "); display.print(m2FlowLpm, 1); display.println(" L/m");
     display.setCursor(0, 31);
     display.print("M1:"); display.print(m1FlowLpm, 1); display.print(m1RelayOn ? " ON" : " OFF");
     display.setCursor(0, 43);
@@ -377,7 +377,7 @@ void renderDisplay() {
   lcd.clear();
   if (anyAlarm) {
     lcd.setCursor(0, 0);
-    lcd.print(criticalAlarm ? "CRIT! M2 LOW!" : "WARN! M2 LOW!");
+    lcd.print("PIPE LEAKAGE!");
     lcd.setCursor(0, 1);
     lcd.print("M2:"); lcd.print(m2FlowLpm, 1); lcd.print(buzzerMuted ? " MUTE" : " BUZ");
   } else {

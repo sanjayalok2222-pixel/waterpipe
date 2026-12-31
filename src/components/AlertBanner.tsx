@@ -46,13 +46,13 @@ export function AlertBanner({
             <div>
               <div className="text-sm font-bold tracking-wide uppercase">
                 {telemetry.systemStatus === 'CRITICAL'
-                  ? 'Critical Alarm — Motor 2 Flow Low'
-                  : 'Warning Alarm — Motor 2 Reached 60 L/min Threshold'}
+                  ? '🚨 Pipe Leakage Detected — Critical Alarm (Motor 2)'
+                  : '⚠️ Pipe Leakage Warning — Motor 2 Flow Dropped'}
               </div>
               <div className="text-xs opacity-90">
-                Measured Motor 2 flow:{' '}
+                Possible <strong>pipe leakage on Motor 2 line!</strong> Measured flow:{' '}
                 <strong className="font-mono">{telemetry.m2FlowLpm?.toFixed(1) ?? '--'} L/min</strong> (threshold ≤{' '}
-                {telemetry.motor2WarningLpm} L/min). Click <strong>Turn Off Alarm</strong> to silence buzzer immediately.
+                {telemetry.motor2WarningLpm} L/min). Check pipeline immediately or click <strong>Turn Off Alarm</strong> to silence buzzer.
               </div>
             </div>
           </div>
